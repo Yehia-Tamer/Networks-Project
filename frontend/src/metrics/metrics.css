@@ -1,0 +1,66 @@
+.metrics-page { min-height: 100dvh; background: var(--wall); }
+.metrics-header {
+  position: sticky; top: 0; z-index: 5;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  padding-right: var(--s4);
+}
+.metrics-body {
+  max-width: 980px; margin: 0 auto;
+  padding: var(--s5) var(--s4) calc(env(safe-area-inset-bottom) + var(--s10));
+  display: flex; flex-direction: column; gap: var(--s6);
+}
+.metrics-error { color: var(--danger); background: var(--surface); padding: var(--s3) var(--s4); border-radius: var(--r-group); }
+.metrics-loading { display: flex; gap: var(--s2); align-items: center; }
+
+.live { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sm); font-weight: 650; color: var(--text-2); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--online); animation: blip 900ms var(--ease-out); }
+.live.is-stale .live-dot { background: var(--text-3); animation: none; }
+@keyframes blip { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--online) 55%, transparent); } to { box-shadow: 0 0 0 8px transparent; } }
+
+/* Two live charts: the one place on this page with a big number. */
+.charts { display: grid; grid-template-columns: 1fr; gap: var(--s3); }
+@media (min-width: 640px) { .charts { grid-template-columns: 1fr 1fr; } }
+.chart {
+  margin: 0;
+  background: var(--surface);
+  border-radius: var(--r-group);
+  padding: var(--s4) var(--s4) var(--s3);
+  display: flex; flex-direction: column; gap: var(--s3);
+}
+.chart figcaption { display: flex; flex-direction: column; gap: 2px; }
+.chart-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.chart-value { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.chart-range { font-size: var(--fs-xs); color: var(--text-3); }
+.spark { width: 100%; height: auto; aspect-ratio: 300 / 72; display: block; overflow: visible; }
+.spark-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.spark-area { fill: var(--text); opacity: 0.07; }
+.spark-dot { fill: var(--you); stroke: var(--text); stroke-width: 2; }
+.spark-ping {
+  fill: none; stroke: var(--text); stroke-width: 1.5;
+  transform-box: fill-box; transform-origin: center;
+  animation: spark-ping 900ms var(--ease-out) forwards;
+}
+@keyframes spark-ping { from { transform: scale(1); opacity: 0.5; } to { transform: scale(4); opacity: 0; } }
+
+
+.metrics-columns { display: grid; gap: var(--s6); }
+@media (min-width: 760px) { .metrics-columns { grid-template-columns: 1fr 1fr; align-items: start; } }
+.metrics-columns section { display: flex; flex-direction: column; }
+.metrics-columns .group + .group-title { margin-top: var(--s6); }
+.value.is-strong { color: var(--text); font-weight: 750; }
+
+/* WebSocket vs SSE bars */
+.compare { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: var(--s3); }
+.compare-name { font-size: var(--fs-md); color: var(--text-2); }
+.compare-track { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.compare-bar {
+  display: block; height: 100%; border-radius: 5px; background: var(--text);
+  transform-origin: left center;
+  transition: transform 500ms var(--ease-out);
+}
+.compare-bar.is-sse { background: var(--text-3); }
+.compare-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; min-width: 110px; }
+.compare-value small { font-weight: 500; font-size: var(--fs-xs); color: var(--text-3); }
+
+.link-btn { color: var(--link); font-weight: 600; font-size: inherit; }
+.link-btn:hover { text-decoration: underline; }

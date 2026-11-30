@@ -1,0 +1,72 @@
+.shell {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  background: var(--surface);
+  overflow: hidden;
+}
+.shell.is-narrow { display: block; }
+
+.shell-side {
+  min-width: 0; height: 100dvh;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+.shell-main { min-width: 0; height: 100dvh; overflow: hidden; background: var(--wall); }
+
+/* One full-height column with a header on top and something scrollable under it. */
+.pane {
+  height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+}
+.pane-header {
+  flex: none;
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: var(--header-h);
+  padding: calc(env(safe-area-inset-top)) var(--s3) 0;
+}
+.pane-title {
+  flex: 1; min-width: 0;
+  font-size: var(--fs-xl); font-weight: 750; letter-spacing: -0.015em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pane-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.pane-body.is-grouped { background: var(--wall); padding: var(--s4) var(--s4) calc(env(safe-area-inset-bottom) + var(--s8)); }
+
+
+.no-chat {
+  height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s3);
+  color: var(--text-2); font-size: var(--fs-md);
+}
+.no-chat svg { color: var(--text-3); }
+
+/* The live-link badge (protocol + round trip). */
+.link-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background-color 150ms;
+}
+.link-badge:hover { background: var(--surface-3); }
+.link-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--online); flex: none; animation: dot-in 240ms var(--ease-spring); }
+/* The moment the link comes back, one ripple goes out from the dot. */
+.link-badge.is-online .link-dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: var(--online);
+  animation: link-ripple 900ms var(--ease-out) forwards;
+}
+@keyframes link-ripple { from { transform: scale(1); opacity: 0.55; } to { transform: scale(4.5); opacity: 0; } }
+.link-label { animation: label-in 220ms var(--ease-out); }
+@keyframes label-in { from { opacity: 0; transform: translateY(3px); } }
+.link-badge:active { transform: scale(0.96); }
+.link-badge { transition: background-color 150ms, transform 160ms var(--ease-out); }
+.link-badge.is-online .link-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 22%, transparent); }
+.link-badge.is-offline { color: var(--danger); }
+.link-badge.is-offline .link-dot { background: var(--danger); }

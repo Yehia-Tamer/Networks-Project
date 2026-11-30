@@ -1,0 +1,123 @@
+/* Design tokens. One rule for colour: yellow means "you" (your messages, your send button,
+   things waiting for you). Everything else stays graphite on grey so the yellow can speak. */
+
+:root {
+  --font: "Figtree Variable", "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* type scale */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-body: 16px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 28px;
+  --fs-3xl: 34px;
+
+  /* spacing (4px grid) */
+  --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
+  --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+
+  /* radii: each size has a job, they are not interchangeable */
+  --r-bubble: 18px;   /* message bubbles */
+  --r-tail: 6px;      /* the corner of a bubble that points at its sender */
+  --r-field: 12px;    /* inputs, search */
+  --r-group: 14px;    /* settings groups */
+  --r-sheet: 22px;    /* panels that slide over */
+  --r-pill: 999px;
+
+  --sidebar-w: 380px;
+  --header-h: 60px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);       /* entering / leaving */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);   /* moving on screen */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);    /* iOS-like screen slides */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* small pops (badges, ticks); overshoots a little */
+
+  /* ---- light ---- */
+  --wall: #e6eaef;          /* behind the conversation */
+  --surface: #ffffff;       /* lists, headers, composer */
+  --surface-2: #f3f5f8;     /* fields, hovered rows */
+  --surface-3: #e9edf2;     /* pressed rows */
+  --text: #1c1f24;
+  --text-2: #5f6775;
+  --text-3: #8b93a1;
+  --line: #e0e4ea;
+  --line-strong: #cfd5dd;
+
+  --you: #ffd234;           /* signal yellow */
+  --you-strong: #f5c400;
+  --on-you: #1c1f24;
+  --you-meta: rgba(28, 31, 36, 0.58);
+
+  --them: #ffffff;
+  --on-them: #1c1f24;
+  --them-meta: #8b93a1;
+
+  --online: #1fa855;
+  --danger: #d93a3f;
+  --link: #1f5be0;
+  --read: #1f5be0;          /* the double tick */
+
+  --focus-ring: #1f5be0;
+  --bubble-shadow: 0 1px 0.5px rgba(16, 24, 40, 0.13);
+  --panel-shadow: 0 12px 40px -12px rgba(16, 24, 40, 0.28);
+
+  color-scheme: light;
+}
+
+/* ---- dark: follow the phone unless the user picked a theme in Settings ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wall: #0f1216;
+    --surface: #181b21;
+    --surface-2: #20242b;
+    --surface-3: #282d35;
+    --text: #e9ecf0;
+    --text-2: #a3abb8;
+    --text-3: #6f7886;
+    --line: #262b33;
+    --line-strong: #343a44;
+    --you: #f4cd3d;
+    --you-strong: #ffd84f;
+    --on-you: #17191d;
+    --you-meta: rgba(23, 25, 29, 0.6);
+    --them: #22262d;
+    --on-them: #e9ecf0;
+    --them-meta: #7f8896;
+    --online: #2bc068;
+    --danger: #f0565b;
+    --link: #7aa2ff;
+    --read: #2554c7;
+    --focus-ring: #7aa2ff;
+    --bubble-shadow: none;
+    --panel-shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --wall: #0f1216;
+  --surface: #181b21;
+  --surface-2: #20242b;
+  --surface-3: #282d35;
+  --text: #e9ecf0;
+  --text-2: #a3abb8;
+  --text-3: #6f7886;
+  --line: #262b33;
+  --line-strong: #343a44;
+  --you: #f4cd3d;
+  --you-strong: #ffd84f;
+  --on-you: #17191d;
+  --you-meta: rgba(23, 25, 29, 0.6);
+  --them: #22262d;
+  --on-them: #e9ecf0;
+  --them-meta: #7f8896;
+  --online: #2bc068;
+  --danger: #f0565b;
+  --link: #7aa2ff;
+  --read: #2554c7;
+  --focus-ring: #7aa2ff;
+  --bubble-shadow: none;
+  --panel-shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}

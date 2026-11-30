@@ -1,0 +1,114 @@
+/* Motion. Everything here animates transform and opacity only (plus clip-path for the theme
+   reveal), so it runs on the GPU and never holds up rendering, sockets or input. */
+
+/* ===================================================================== page transitions */
+
+/* Taps during an animation go straight to the new page underneath; nothing waits for it. */
+::view-transition { pointer-events: none; }
+
+/* By default nothing moves: a part of the page that did not change just stays put.
+   The modes below (set on <html data-vt> by motion/NavMotion.jsx) say what moves. */
+::view-transition-old(*),
+::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: var(--ease-drawer); }
+
+/* The pieces that animate on their own. */
+.shell-side { view-transition-name: side; }        /* wide: left column */
+.shell-main { view-transition-name: main; }        /* wide: open chat */
+.info-panel { view-transition-name: info; }        /* chat info, slides over the chat */
+/* Phones: the avatar flies from the tapped row into the chat header, and back. */
+.is-narrow .chat-row[data-hero] .avatar,
+.is-narrow .chat-heading .avatar { view-transition-name: chat-avatar; }
+/* A theme change is one picture of the whole page: nothing is cut out of it. */
+html[data-vt="theme"] .shell-side,
+html[data-vt="theme"] .shell-main,
+html[data-vt="theme"] .info-panel,
+html[data-vt="theme"] .avatar { view-transition-name: none !important; }
+
+/* --- push / pop: phones going deeper / coming back (and full pages like metrics).
+   vw units, so every piece that leaves with the page moves exactly as far as the page. */
+html[data-vt~="push"]::view-transition-old(root),
+html[data-vt~="push"]::view-transition-old(*):only-child { animation: vt-to-left 320ms var(--ease-drawer) both; }
+html[data-vt~="push"]::view-transition-new(root),
+html[data-vt~="push"]::view-transition-new(*):only-child { animation: vt-from-right 320ms var(--ease-drawer) both; }
+html[data-vt~="push"]::view-transition-new(root) { box-shadow: -10px 0 32px rgba(16, 24, 40, 0.16); }
+
+html[data-vt~="pop"]::view-transition-old(root),
+html[data-vt~="pop"]::view-transition-old(*):only-child { animation: vt-to-right 300ms var(--ease-drawer) both; z-index: 1; }
+html[data-vt~="pop"]::view-transition-new(root),
+html[data-vt~="pop"]::view-transition-new(*):only-child { animation: vt-from-left 300ms var(--ease-drawer) both; }
+html[data-vt~="pop"]::view-transition-old(root) { box-shadow: -10px 0 32px rgba(16, 24, 40, 0.16); }
+
+@keyframes vt-from-right { from { transform: translateX(100vw); } }
+@keyframes vt-to-left { to { transform: translateX(-24vw); } }
+@keyframes vt-from-left { from { transform: translateX(-24vw); } }
+@keyframes vt-to-right { to { transform: translateX(100vw); } }
+
+/* --- wide screens: the left column slides inside its own box. */
+::view-transition-image-pair(side) { overflow: hidden; }
+html[data-vt~="side-push"]::view-transition-old(side) { animation: vt-self-to-left 280ms var(--ease-drawer) both; }
+html[data-vt~="side-push"]::view-transition-new(side) { animation: vt-self-from-right 280ms var(--ease-drawer) both; }
+html[data-vt~="side-pop"]::view-transition-old(side) { animation: vt-self-to-right 260ms var(--ease-drawer) both; z-index: 1; }
+html[data-vt~="side-pop"]::view-transition-new(side) { animation: vt-self-from-left 260ms var(--ease-drawer) both; }
+
+@keyframes vt-self-from-right { from { transform: translateX(100%); } }
+@keyframes vt-self-to-left { to { transform: translateX(-30%); opacity: 0; } }
+@keyframes vt-self-from-left { from { transform: translateX(-30%); opacity: 0; } }
+@keyframes vt-self-to-right { to { transform: translateX(100%); } }
+
+/* --- wide screens: another chat opens. The old one gets out of the way fast; the new one
+   rises in, so the switch reads as one movement rather than two pages crossfading. */
+html[data-vt~="main"]::view-transition-old(main) { animation: vt-fade-out 90ms ease-out both; }
+html[data-vt~="main"]::view-transition-new(main) { animation: vt-rise 260ms var(--ease-out) 40ms both; }
+@keyframes vt-rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* --- chat info: slides in over the chat from the right and leaves the same way (faster). */
+html[data-vt~="info-open"]::view-transition-new(info) { animation: vt-self-from-right 300ms var(--ease-drawer) both; }
+html[data-vt~="info-close"]::view-transition-old(info) { animation: vt-self-to-right 240ms var(--ease-drawer) both; z-index: 1; }
+
+/* --- logging in: the app grows into place. Rare, so it gets a little more time. */
+html[data-vt~="enter"]::view-transition-old(*) { animation: vt-fade-out 110ms ease-out both; }
+html[data-vt~="enter"]::view-transition-new(*) { animation: vt-zoom-in 340ms var(--ease-out) 60ms both; }
+@keyframes vt-zoom-in { from { opacity: 0; transform: scale(0.95); } }
+
+/* --- everything else (login <-> register, same-level swaps): a quick crossfade. */
+html[data-vt~="fade"]::view-transition-old(*) { animation: vt-fade-out 100ms ease-out both; }
+html[data-vt~="fade"]::view-transition-new(*) { animation: vt-fade-in 220ms var(--ease-out) 30ms both; }
+
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+
+/* Browsers without View Transitions: the new screen still slides in (no exit animation). */
+html:not(.vt) .is-narrow .pane.is-pushed,
+html:not(.vt) .is-narrow .chat { animation: push-in 280ms var(--ease-drawer); }
+html:not(.vt) .info-panel { animation: push-in 260ms var(--ease-drawer); }
+@keyframes push-in { from { transform: translateX(32px); opacity: 0.4; } }
+
+/* ===================================================================== small things */
+
+/* Lists that appear with a screen (people, members, settings): a short cascade, first 8 only.
+   Applied for the first moment after mount (see useEntrance), so search results don't re-play it. */
+.stagger > * { animation: rise-in 300ms var(--ease-out) both; }
+.stagger > :nth-child(2) { animation-delay: 35ms; }
+.stagger > :nth-child(3) { animation-delay: 70ms; }
+.stagger > :nth-child(4) { animation-delay: 105ms; }
+.stagger > :nth-child(5) { animation-delay: 140ms; }
+.stagger > :nth-child(6) { animation-delay: 175ms; }
+.stagger > :nth-child(7) { animation-delay: 210ms; }
+.stagger > :nth-child(n + 8) { animation-delay: 245ms; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* Loading: the logo breathes while we wait for /users/me. */
+.splash .logo { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.06); } }
+
+/* ===================================================================== reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Pages still change with a soft crossfade (it helps to see that something changed),
+     but nothing slides, grows or flies. */
+  ::view-transition-group(*) { animation: none !important; }
+  ::view-transition-old(*) { animation: vt-fade-out 120ms ease both !important; }
+  ::view-transition-new(*) { animation: vt-fade-in 120ms ease both !important; }
+  .stagger > *, .splash .logo { animation: none; }
+}
