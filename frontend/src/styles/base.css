@@ -1,0 +1,210 @@
+/* Reset + shared building blocks (buttons, fields, rows, avatars). Screen-specific styles live
+   next to each screen (chats/chats.css, chat/chat.css, ...). */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+}
+
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3, p { margin: 0; }
+:focus { outline: none; }
+/* Keyboard focus: an outline follows each element's own rounded corners. */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline: none; } /* fields show focus with their border */
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  height: 48px; padding: 0 var(--s5);
+  border-radius: var(--r-field);
+  font-size: var(--fs-body); font-weight: 650;
+  transition: transform 120ms var(--ease-out), background-color 150ms, opacity 150ms;
+  user-select: none;
+}
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; }
+.btn-primary { background: var(--text); color: var(--surface); }
+.btn-primary:disabled { background: var(--surface-3); color: var(--text-3); opacity: 1; }
+.btn-you { background: var(--you); color: var(--on-you); }
+.btn-you:hover:not(:disabled) { background: var(--you-strong); }
+.btn-quiet { background: var(--surface-2); color: var(--text); }
+.btn-quiet:hover:not(:disabled) { background: var(--surface-3); }
+.btn-block { width: 100%; }
+
+.icon-btn {
+  display: inline-grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 50%;
+  color: var(--text);
+  transition: background-color 150ms, transform 120ms var(--ease-out);
+  flex: none;
+}
+.icon-btn:hover { background: var(--surface-2); }
+.icon-btn:active { transform: scale(0.92); background: var(--surface-3); }
+
+/* ------------------------------------------------------------------ fields */
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.input {
+  width: 100%; height: 50px; padding: 0 var(--s4);
+  border: 1.5px solid transparent; border-radius: var(--r-field);
+  background: var(--surface-2);
+  font-size: var(--fs-body); /* 16px stops iOS from zooming in on focus */
+  transition: border-color 150ms, background-color 150ms;
+}
+.input::placeholder { color: var(--text-3); }
+.input:focus { border-color: var(--text); background: var(--surface); }
+textarea.input { height: auto; padding: var(--s3) var(--s4); resize: none; line-height: 1.4; }
+
+.search {
+  position: relative; display: flex; align-items: center;
+}
+.search svg { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
+.search .input { height: 40px; padding-left: 38px; border-radius: var(--r-field); font-size: var(--fs-md); }
+@media (max-width: 899px) { .search .input { font-size: 16px; } }
+
+/* ------------------------------------------------------------------ avatars */
+
+.avatar {
+  position: relative; flex: none;
+  display: grid; place-items: center;
+  width: var(--size, 48px); height: var(--size, 48px);
+  border-radius: 50%;
+  background: var(--a-bg);
+  color: var(--a-fg);
+  font-weight: 700;
+  font-size: calc(var(--size, 48px) * 0.38);
+  letter-spacing: -0.01em;
+  user-select: none;
+}
+.avatar.is-group { border-radius: 32%; }
+:root[data-theme="dark"] .avatar { background: var(--a-bg-d); color: var(--a-fg-d); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .avatar { background: var(--a-bg-d); color: var(--a-fg-d); }
+}
+.avatar-dot {
+  position: absolute; right: -1px; bottom: -1px;
+  width: calc(var(--size, 48px) * 0.3); height: calc(var(--size, 48px) * 0.3);
+  min-width: 10px; min-height: 10px;
+  border-radius: 50%;
+  background: var(--online);
+  border: 2.5px solid var(--dot-ring, var(--surface));
+  animation: dot-in 240ms var(--ease-spring);
+}
+@keyframes dot-in { from { transform: scale(0); } }
+
+/* ------------------------------------------------------------------ list rows */
+
+.row {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; min-height: 56px; padding: var(--s2) var(--s4);
+  text-align: left;
+  transition: background-color 120ms, transform 160ms var(--ease-out);
+}
+.row:active { transform: scale(0.985); }
+.row:hover { background: var(--surface-2); }
+.row:active { background: var(--surface-3); }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { font-size: var(--fs-md); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ------------------------------------------------------------------ grouped settings lists */
+
+.group-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); padding: 0 var(--s4) var(--s2); }
+.group {
+  background: var(--surface); border-radius: var(--r-group); overflow: hidden;
+}
+.group > * + * { border-top: 1px solid var(--line); }
+.group-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  min-height: 50px; padding: var(--s3) var(--s4);
+  width: 100%; text-align: left;
+}
+button.group-row:hover, a.group-row:hover { background: var(--surface-2); text-decoration: none; }
+a.group-row { color: inherit; }
+.group-row .value { color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; }
+.group-note { font-size: var(--fs-sm); color: var(--text-2); padding: var(--s2) var(--s4) 0; line-height: 1.45; }
+
+/* ------------------------------------------------------------------ segmented control */
+
+.segmented {
+  position: relative; isolation: isolate;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  padding: 3px; gap: 3px; border-radius: 11px; background: var(--surface-2);
+}
+/* The white thumb slides to the chosen option (transform only, so it's cheap). */
+.segmented-thumb {
+  position: absolute; z-index: -1;
+  top: 3px; bottom: 3px; left: 3px;
+  width: calc((100% - 6px - (var(--n) - 1) * 3px) / var(--n));
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12), 0 0 0 0.5px var(--line-strong);
+  transition: transform 280ms var(--ease-in-out);
+}
+.segmented button {
+  height: 34px; border-radius: 8px; font-size: var(--fs-md); font-weight: 600; color: var(--text-2);
+  transition: color 200ms ease, transform 160ms var(--ease-out);
+}
+.segmented button:active { transform: scale(0.96); }
+.segmented button[aria-pressed="true"] { color: var(--text); }
+
+/* ------------------------------------------------------------------ misc */
+
+.badge {
+  display: inline-grid; place-items: center;
+  min-width: 22px; height: 22px; padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--you); color: var(--on-you);
+  font-size: var(--fs-xs); font-weight: 750; font-variant-numeric: tabular-nums;
+  animation: pop-in 260ms var(--ease-spring);
+}
+@keyframes pop-in { from { transform: scale(0.4); opacity: 0; } }
+
+.spinner {
+  width: var(--size, 16px); height: var(--size, 16px);
+  border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin 700ms linear infinite;
+  flex: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.error-text { color: var(--danger); font-size: var(--fs-md); }
+.muted { color: var(--text-2); }
+
+.splash {
+  height: 100dvh; display: grid; place-items: center; background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

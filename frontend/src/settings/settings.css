@@ -1,0 +1,18 @@
+.settings { display: flex; flex-direction: column; gap: var(--s6); }
+
+.profile { display: flex; align-items: center; gap: var(--s4); padding: var(--s2) var(--s2) 0; }
+.profile-text { min-width: 0; }
+.profile-text h2 { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; }
+.profile-text p { color: var(--text-2); font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; }
+
+.group-row.stack { flex-direction: column; align-items: stretch; gap: var(--s2); }
+.protocol-note { font-size: var(--fs-sm); color: var(--text-2); line-height: 1.45; animation: label-in 240ms var(--ease-out); }
+
+.status-value { display: inline-flex; align-items: center; gap: 7px; }
+.status-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.status-value.is-online .status-pip { background: var(--online); }
+.status-value.is-offline .status-pip { background: var(--danger); }
+.status-value.is-connecting .status-pip { background: var(--you-strong); }
+
+.row-with-icon { display: inline-flex; align-items: center; gap: var(--s3); font-weight: 550; }
+.group-row.danger { color: var(--danger); font-weight: 650; }

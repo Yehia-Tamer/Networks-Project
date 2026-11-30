@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import TLink from "../motion/TLink";
+import { useGo } from "../motion/viewTransition";
 import { useAuth } from "./AuthContext";
-import "./auth.css";
+import AuthLayout from "./AuthLayout";
 
+// Owner: Eyad
 export default function Login() {
   const { login } = useAuth();
-  const navigate = useNavigate();
+  const go = useGo();
+  const location = useLocation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -13,29 +17,40 @@ export default function Login() {
 
   async function onSubmit(e) {
     e.preventDefault();
-    setError(""); setBusy(true);
+    setError("");
+    setBusy(true);
     try {
       await login(username.trim(), password);
-      navigate("/");
+      go(location.state?.from || "/", { replace: true });
     } catch (err) {
       setError(err.message || "Login failed");
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="auth-page">
-      <form className="auth-card" onSubmit={onSubmit}>
-        <h1>Log in</h1>
-        <input placeholder="Username" value={username} autoCapitalize="none"
-               onChange={(e) => setUsername(e.target.value)} required />
-        <input placeholder="Password" type="password" value={password}
-               onChange={(e) => setPassword(e.target.value)} required />
-        {error && <div className="auth-error">{error}</div>}
-        <button disabled={busy}>{busy ? "Logging in..." : "Log in"}</button>
-        <div className="auth-link">No account? <Link to="/register">Register</Link></div>
+    <AuthLayout title="Log in">
+      <form className="auth-form" onSubmit={onSubmit} noValidate>
+        <label className="field">
+          <span className="field-label">Username</span>
+          <input
+            className="input" value={username} onChange={(e) => setUsername(e.target.value)}
+            autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} required autoFocus
+          />
+        </label>
+        <label className="field">
+          <span className="field-label">Password</span>
+          <input
+            className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password" required
+          />
+        </label>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <button className="btn btn-primary btn-block" disabled={busy || !username.trim() || !password}>
+          {busy ? <span className="spinner" /> : "Log in"}
+        </button>
+        <p className="auth-switch">New here? <TLink to="/register">Create an account</TLink></p>
       </form>
-    </div>
+    </AuthLayout>
   );
 }

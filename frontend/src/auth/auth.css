@@ -1,8 +1,147 @@
-.auth-page{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f2f4f7;padding:16px;box-sizing:border-box;font-family:system-ui,sans-serif}
-.auth-card{width:100%;max-width:360px;background:#fff;border-radius:16px;padding:24px;box-shadow:0 2px 12px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:12px}
-.auth-card h1{margin:0 0 4px;font-size:22px}
-.auth-card input{padding:12px;border:1px solid #ccd;border-radius:10px;font-size:16px}
-.auth-card button{padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer}
-.auth-card button:disabled{opacity:.6}
-.auth-error{color:#b91c1c;font-size:14px}
-.auth-link{font-size:14px;text-align:center}
+/* Login / Register. Phones: the conversation sits on the grey "wall" and the form slides up
+   over it like a sheet. Wide screens: conversation left, form right. */
+
+.auth {
+  min-height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--wall);
+}
+
+.auth-story {
+  padding: calc(env(safe-area-inset-top) + var(--s5)) var(--s5) var(--s10);
+  display: flex; flex-direction: column; gap: var(--s6);
+}
+
+.auth-brand {
+  display: flex; align-items: center; gap: 10px;
+  font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em;
+}
+
+.story-thread {
+  display: flex; flex-direction: column; gap: 6px;
+  width: 100%; max-width: 440px;
+}
+
+.story-bubble {
+  max-width: 82%;
+  padding: 9px 14px 10px;
+  border-radius: var(--r-bubble);
+  font-size: var(--fs-md); line-height: 1.38;
+  box-shadow: var(--bubble-shadow);
+  opacity: 0;
+  animation: story-in 420ms var(--ease-out) forwards;
+  animation-delay: calc(250ms + var(--i) * 650ms);
+}
+.story-bubble.them {
+  align-self: flex-start;
+  background: var(--them); color: var(--on-them);
+  border-bottom-left-radius: var(--r-tail);
+}
+.story-bubble.you {
+  align-self: flex-end;
+  background: var(--you); color: var(--on-you);
+  border-bottom-right-radius: var(--r-tail);
+  display: flex; align-items: flex-end; gap: 6px;
+}
+@keyframes story-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The "you" bubble goes from one tick (stored) to two (read) shortly after it lands. */
+.story-ticks { position: relative; width: 15px; height: 15px; flex: none; margin-bottom: 1px; }
+.story-ticks svg { position: absolute; inset: 0; }
+.tick-one { color: var(--you-meta); animation: tick-out 1ms forwards 2600ms; }
+.tick-two { color: var(--read); opacity: 0; animation: tick-in 260ms var(--ease-spring) forwards 2600ms; }
+@keyframes tick-out { to { opacity: 0; } }
+@keyframes tick-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
+
+.auth-panel {
+  animation: sheet-up 560ms var(--ease-drawer) both;
+  flex: 1;
+  margin-top: calc(var(--s5) * -1);
+  background: var(--surface);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  padding: var(--s8) var(--s5) calc(env(safe-area-inset-bottom) + var(--s5));
+  display: flex; flex-direction: column; justify-content: space-between; gap: var(--s8);
+}
+
+.auth-form-wrap { width: 100%; max-width: 400px; margin: 0 auto; }
+
+.auth-title {
+  font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1;
+  margin-bottom: var(--s6);
+}
+
+.auth-form { display: flex; flex-direction: column; gap: var(--s4); }
+.auth-form .btn { margin-top: var(--s2); }
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+@media (max-width: 380px) { .field-pair { grid-template-columns: 1fr; } }
+
+.auth-switch { text-align: center; font-size: var(--fs-md); color: var(--text-2); }
+.auth-switch a { font-weight: 650; color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--you-strong); text-decoration-thickness: 2px; }
+
+.pw-rules {
+  list-style: none; margin: -4px 0 0; padding: 0;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px var(--s3);
+  font-size: var(--fs-sm); color: var(--text-3);
+}
+.pw-rules li { display: flex; align-items: center; gap: 7px; transition: color 150ms; }
+.pw-rules li.is-ok { color: var(--text); }
+.pw-check {
+  display: grid; place-items: center; width: 16px; height: 16px; flex: none;
+  border-radius: 50%; border: 1.5px solid var(--line-strong);
+  transition: background-color 150ms, border-color 150ms;
+}
+.is-ok .pw-check { background: var(--online); border-color: var(--online); color: #fff; animation: pop-in 220ms var(--ease-spring); }
+
+.server-status {
+  display: flex; align-items: flex-start; gap: var(--s2);
+  max-width: 400px; width: 100%; margin: 0 auto;
+  font-size: var(--fs-sm); color: var(--text-2); line-height: 1.45;
+}
+.server-status .spinner { margin-top: 3px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin-top: 5px; background: var(--text-3); }
+.server-status.is-ok .status-dot { background: var(--online); }
+.server-status.is-down .status-dot { background: var(--danger); }
+.server-status.is-down { color: var(--text); }
+
+@media (min-width: 900px) {
+  .auth { flex-direction: row; }
+  .auth-story {
+    flex: 1.15;
+    justify-content: space-between;
+    padding: var(--s10) clamp(40px, 6vw, 96px);
+  }
+  .story-thread { margin: auto 0; max-width: 560px; gap: 10px; }
+  .story-bubble { font-size: 22px; line-height: 1.32; padding: 14px 20px 15px; border-radius: 26px; letter-spacing: -0.01em; }
+  .story-bubble.them { border-bottom-left-radius: 8px; }
+  .story-bubble.you { border-bottom-right-radius: 8px; gap: 10px; }
+  .story-ticks { width: 20px; height: 20px; }
+  .story-ticks svg { width: 20px; height: 20px; }
+  .auth-panel {
+    flex: 1; margin: 0; border-radius: 0;
+    padding: var(--s10) clamp(32px, 5vw, 72px);
+    justify-content: center;
+  }
+  .auth-panel { gap: var(--s10); }
+  .auth-title { font-size: var(--fs-3xl); }
+}
+
+/* First visit: the sheet rises in under the conversation. Rare, so it can take its time. */
+@keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } }
+@media (min-width: 900px) {
+  .auth-panel { animation-name: panel-in; }
+  @keyframes panel-in { from { transform: translateX(24px); opacity: 0; } }
+}
+/* Coming back from Register (or the other way): everything is already in place. */
+.auth.is-replay .auth-panel,
+.auth.is-replay .story-bubble,
+.auth.is-replay .tick-one,
+.auth.is-replay .tick-two { animation: none; }
+.auth.is-replay .story-bubble, .auth.is-replay .tick-two { opacity: 1; }
+.auth.is-replay .tick-one { opacity: 0; }
+
+.auth-form .btn { transition: transform 160ms var(--ease-out), background-color 200ms, color 200ms; }
+.pw-rules li { transition: color 200ms ease, transform 200ms var(--ease-out); }
+.pw-rules li.is-ok { transform: translateX(2px); }

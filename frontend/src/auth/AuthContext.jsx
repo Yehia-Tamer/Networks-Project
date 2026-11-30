@@ -1,42 +1,61 @@
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { api, getToken, setToken, clearToken } from "../api/client";
+// Who is logged in. Keeps the JWT in localStorage so a reload keeps you logged in.
+// Owner: Eyad
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { clearToken, getToken, setToken } from "../api/client";
+import * as endpoints from "../api/endpoints";
+import { clearUserData } from "../realtime/storage";
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }) {
-  const [token, setTokenState] = useState(getToken());
+  const [token, setTokenState] = useState(getToken);
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(!!getToken());
+  const [loading, setLoading] = useState(() => !!getToken());
+  const loadedFor = useRef(null); // the token whose profile login() already fetched
 
+  // Load the profile for the current token (GET /users/me). A bad token logs out.
   useEffect(() => {
     if (!token) { setUser(null); setLoading(false); return; }
-    api("/users/me")
-      .then(setUser)
-      .catch(() => { clearToken(); setTokenState(null); })
-      .finally(() => setLoading(false));
+    if (loadedFor.current === token) { setLoading(false); return; }
+    let alive = true;
+    setLoading(true);
+    endpoints.getMe()
+      .then((me) => alive && setUser(me))
+      .catch((err) => {
+        if (!alive) return;
+        // Only forget the token when the server says it is invalid, not when Wi-Fi is down.
+        if (err.status === 401 || err.status === 404) { clearToken(); setTokenState(null); }
+      })
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
   }, [token]);
 
   const login = useCallback(async (username, password) => {
-    const data = await api("/auth/login", { method: "POST", form: true, body: { username, password } });
+    const data = await endpoints.login(username, password);
     setToken(data.access_token);
+    // Fetch the profile before switching screens, so the app appears complete (no splash).
+    const me = await endpoints.getMe();
+    loadedFor.current = data.access_token;
+    setUser(me);
     setTokenState(data.access_token);
   }, []);
 
   const register = useCallback(async (fields) => {
-    await api("/auth/register", { method: "POST", body: fields });
+    await endpoints.register(fields);
     await login(fields.username, fields.password);
   }, [login]);
 
   const logout = useCallback(() => {
     clearToken();
+    clearUserData(); // cached chats belong to this account only
     setTokenState(null);
     setUser(null);
   }, []);
 
-  return (
-    <AuthContext.Provider value={{ token, user, loading, login, register, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ token, user, loading, login, register, logout }),
+    [token, user, loading, login, register, logout],
   );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
