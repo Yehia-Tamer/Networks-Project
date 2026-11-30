@@ -44,6 +44,7 @@ async def stream(request: Request, token: str = Query(""), after_id: int = Query
     async def events():
         if manager.connect(conn):
             await manager.broadcast_presence(user_id, online=True)
+        await manager.send_presence_snapshot(conn)  # and tell this phone who is already online
         try:
             # Catch up first. The phone cannot send a `sync` frame on a one-way stream, so it
             # passes ?after_id= and we keep sending batches until it has everything.

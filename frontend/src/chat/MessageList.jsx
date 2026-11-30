@@ -160,7 +160,8 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
       anchor.current = null;
       // A crash on the server comes back without CORS headers, so the browser reports it as
       // "unreachable" (status 0) even though the live connection is fine.
-      setOlderError(err.status === 403 ? err.message : "Couldn't load older messages.");
+      // 403 = removed from the chat: the notice under the messages already says so.
+      setOlderError(err.status === 403 ? "" : "Couldn't load older messages.");
     } finally {
       setLoadingOlder(false);
     }

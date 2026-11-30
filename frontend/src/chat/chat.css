@@ -253,3 +253,22 @@
 .send-btn.is-ready:active { transform: scale(0.88); transition-duration: 100ms; }
 .send-btn svg { transition: transform 240ms var(--ease-spring); }
 .send-btn:not(.is-ready) svg { transform: translateY(2px) scale(0.9); }
+
+/* Removed from the group: the composer's place says so, instead of letting sends fail. */
+.chat-gone {
+  flex: none;
+  padding: var(--s4) var(--s4) calc(env(safe-area-inset-bottom) + var(--s4));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: var(--fs-md); color: var(--text-2);
+  animation: label-in 240ms var(--ease-out);
+}
+
+/* Wide screens: the info panel sits beside the conversation instead of covering it. */
+@media (min-width: 1200px) {
+  .chat.has-info > .chat-header,
+  .chat.has-info > .messages-wrap,
+  .chat.has-info > .composer,
+  .chat.has-info > .chat-gone { margin-right: 380px; }
+}

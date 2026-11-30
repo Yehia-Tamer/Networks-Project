@@ -41,6 +41,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query("")):
     # 2. Register. Only announce "online" for the user's first connection.
     if manager.connect(conn):
         await manager.broadcast_presence(user_id, online=True)
+    await manager.send_presence_snapshot(conn)  # and tell this phone who is already online
 
     try:
         # 3. Read frames until the phone disconnects.

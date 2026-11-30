@@ -11,6 +11,7 @@
 //   outbox           messages not acked yet. Survives a page reload (localStorage), so a
 //                    message is either stored on the server or still here. Never neither.
 //   readUpTo         groupId -> last message_id *I* have read (for unread badges).
+//   unreadHints      groupId -> unread count from GET /groups, waiting for the catch-up to finish.
 //   peerReadUpTo     groupId -> last message_id the *others* have read (for read ticks).
 //
 // Owner: Yehia
@@ -56,7 +57,7 @@ export function createChatStore(userId) {
     messagesByGroup: cache.messagesByGroup || {},
     historyEnd: {},                // groupId -> true when there is nothing older on the server
     readUpTo: loadJSON(keys.read, {}),
-    unreadHints: {},               // groupId -> { count, afterId } from GET /groups, until opened
+    unreadHints: {},               // groupId -> unread_count from GET /groups, until resolved
     peerReadUpTo: {},
     onlineUserIds: new Set(),
     latency: loadJSON(keys.latency, { ws: [], sse: [] }),
@@ -249,24 +250,56 @@ export function createChatStore(userId) {
 
   // ----------------------------------------------------------------- read state
 
-  // Returns true when this moved my read position forward (so the server should be told).
-  function markReadLocal(groupId, messageId) {
-    if (!messageId || (state.readUpTo[groupId] ?? 0) >= messageId) return false;
-    const { [groupId]: _hint, ...restHints } = state.unreadHints;
-    set({ readUpTo: { ...state.readUpTo, [groupId]: messageId }, unreadHints: restHints });
+  // true once the reconnect catch-up (sync) has finished on the current connection.
+  let synced = false;
+
+  const withoutKey = (obj, key) => {
+    const { [key]: _gone, ...rest } = obj;
+    return rest;
+  };
+
+  // Move my read position forward (never back) and drop any waiting hint for that chat.
+  function moveReadTo(groupId, messageId) {
+    const hints = withoutKey(state.unreadHints, groupId);
+    if ((state.readUpTo[groupId] ?? -1) >= messageId) {
+      if (groupId in state.unreadHints) set({ unreadHints: hints }, { save: false });
+      return false;
+    }
+    set({ readUpTo: { ...state.readUpTo, [groupId]: messageId }, unreadHints: hints });
     return true;
   }
 
-  // From GET /groups: my own last_read_message_id and/or the server's unread_count.
+  // Returns true when this moved my read position forward (so the server should be told).
+  function markReadLocal(groupId, messageId) {
+    if (!messageId) return false;
+    return moveReadTo(groupId, messageId);
+  }
+
+  // The server's "N unread" means: the N newest messages of the chat (anyone's) come after my
+  // read position. With the chat's messages on the phone, that gives the exact position.
+  function readPositionFor(groupId, unreadCount) {
+    const ids = (state.messagesByGroup[groupId] || [])
+      .filter((m) => m.message_id != null)
+      .map((m) => m.message_id);
+    if (unreadCount <= 0) return ids.at(-1) ?? 0;
+    return ids[ids.length - 1 - unreadCount] ?? 0;
+  }
+
+  // From the groups API: my exact last_read_message_id if it gives one, else only unread_count.
   function seedRead(groupId, { lastReadId, unreadCount }) {
-    if (lastReadId != null) {
-      if ((state.readUpTo[groupId] ?? 0) < lastReadId) {
-        set({ readUpTo: { ...state.readUpTo, [groupId]: lastReadId } });
-      }
-      return;
-    }
-    if (state.readUpTo[groupId] == null && unreadCount != null) {
-      set({ unreadHints: { ...state.unreadHints, [groupId]: { count: unreadCount, afterId: state.lastId } } }, { save: false });
+    if (lastReadId != null) { moveReadTo(groupId, lastReadId); return; }
+    if (unreadCount == null) return;
+    if (synced) { moveReadTo(groupId, readPositionFor(groupId, unreadCount)); return; }
+    // Still catching up: the messages the server counted may not be here yet, and counting
+    // them again when they arrive would double the badge. Keep the number until sync is done.
+    set({ unreadHints: { ...state.unreadHints, [groupId]: unreadCount } }, { save: false });
+  }
+
+  // The last sync_batch (has_more = false) arrived: turn waiting counts into read positions.
+  function syncFinished() {
+    synced = true;
+    for (const [groupId, count] of Object.entries(state.unreadHints)) {
+      moveReadTo(groupId, readPositionFor(groupId, count));
     }
   }
 
@@ -306,7 +339,11 @@ export function createChatStore(userId) {
       if (e) { e.tries += 1; e.lastTry = Date.now(); e.conn = connSeq; saveOutbox(); }
       return e;
     },
-    setStatus: (status) => state.status !== status && set({ status }, { save: false }),
+    setStatus: (status) => {
+      if (status !== "online") synced = false; // a new connection will catch up again
+      if (state.status !== status) set({ status }, { save: false });
+    },
+    syncFinished,
     setRtt: (rtt) => set({ rtt }, { save: false }),
     clearPresence: () => state.onlineUserIds.size && set({ onlineUserIds: new Set() }, { save: false }),
     resetLatency: () => set({ latency: { ws: [], sse: [] } }),

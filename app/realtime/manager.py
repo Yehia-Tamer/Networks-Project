@@ -141,6 +141,14 @@ class ConnectionManager:
             if other_id != user_id:
                 await self.send_to_user(other_id, frame)
 
+    async def send_presence_snapshot(self, conn: Connection) -> None:
+        """Tell a phone that just connected who is ALREADY online. broadcast_presence only
+        announces changes, so without this a new connection would show everyone as offline
+        until they happen to reconnect."""
+        for other_id in self.online_user_ids():
+            if other_id != conn.user_id:
+                await self.send_to_connection(conn, PresenceFrame(user_id=other_id, online=True))
+
     def run_in_background(self, coro) -> None:
         """Start a coroutine without waiting for it (used when an SSE stream closes, where we
         are no longer allowed to await)."""
