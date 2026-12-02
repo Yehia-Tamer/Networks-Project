@@ -9,3 +9,6 @@ bcrypt
 python-multipart       # needed for the form body of /auth/login
 pytest                 # tests
 httpx                  # needed by FastAPI's TestClient
+pytest
+httpx2
+websockets
