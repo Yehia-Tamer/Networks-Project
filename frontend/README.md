@@ -48,9 +48,10 @@ All in `src/motion/`. Everything animates `transform` and `opacity` only, so it 
 - **Messages** are drawn on the first frame and settle in over 220 ms, so nothing looks delayed.
 - Browsers without View Transitions (older iPhones) still get a slide-in on the new screen. "Reduce motion" in the phone's settings turns the slides into short fades.
 
-## What the chat screens expect from `/groups`
+## How the screens use `/groups`
 
-Until `routers/groups.py` exists, the chat list is built from the messages the phone has synced, and starting a chat shows "isn't available on this server yet". The screens read these fields (others are ignored):
-
-- `GroupOut`: `group_id`, `name`, `description`, `is_direct`, `members: [{ user_id, username, display_name, last_read_message_id }]`
-- `GroupSummary` (`GET /groups`): the same, plus `last_message` (a `MessageOut` or `null`) and `unread_count`. `members` is optional here.
+- `GET /groups` fills the chat list (name, unread count, last message text). It has no members, so the list also calls `GET /groups/{id}` once per chat to learn who a direct chat is with.
+- The unread count from the server becomes an exact "read up to" position once the reconnect catch-up has finished, so a message is never counted twice.
+- Opening a chat you were removed from (403) replaces the message box with "You're no longer a member of this group" and takes the chat off the list.
+- **Read ticks (two blue checks)** need one more field: `last_read_message_id` in `MemberOut` (and `last_read_message_id=member.last_read_message_id` in `_group_out`). The screens already read it; until it's there, sent messages show one check.
+- If the groups routes are missing (older backend), the list is rebuilt from the messages the phone has synced.
