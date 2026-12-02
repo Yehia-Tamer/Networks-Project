@@ -190,6 +190,7 @@ export function ChatProvider({ children }) {
           break;
         case "sync_batch":
           store.ingest(frame.messages);
+          if (!frame.has_more) store.syncFinished();
           // Batch was full: ask for the next one. (SSE does this loop on the server.)
           if (frame.has_more && protocol === "ws") conn?.send({ type: "sync", after_id: store.getState().lastId });
           break;
@@ -407,19 +408,16 @@ export function ChatProvider({ children }) {
     return out;
   }, [state.messagesByGroup, state.peerReadUpTo, userId]);
 
-  // Unread = messages from others after my read position.
+  // Unread = messages from others after my read position. While the server's count is still
+  // waiting for the catch-up (unreadHints), show that count as it is.
   const unreadByGroup = useMemo(() => {
-    const out = {};
+    const out = { ...state.unreadHints };
     for (const [gid, list] of Object.entries(state.messagesByGroup)) {
-      const readTo = state.readUpTo[gid];
-      const hint = state.unreadHints[gid];
-      const after = readTo ?? hint?.afterId ?? 0;
+      if (gid in state.unreadHints) continue;
+      const after = state.readUpTo[gid] ?? 0;
       let n = 0;
       for (const m of list) if (m.sender_id !== userId && m.message_id > after) n += 1;
-      out[gid] = readTo == null && hint ? hint.count + n : n;
-    }
-    for (const [gid, hint] of Object.entries(state.unreadHints)) {
-      if (out[gid] == null) out[gid] = hint.count;
+      out[gid] = n;
     }
     return out;
   }, [state.messagesByGroup, state.readUpTo, state.unreadHints, userId]);
