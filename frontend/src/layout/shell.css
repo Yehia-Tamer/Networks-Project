@@ -70,3 +70,30 @@
 .link-badge.is-online .link-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 22%, transparent); }
 .link-badge.is-offline { color: var(--danger); }
 .link-badge.is-offline .link-dot { background: var(--danger); }
+
+/* In-app banner for messages in other chats (ui/Toaster.jsx). */
+.toaster {
+  position: fixed; z-index: 40; left: 0; right: 0;
+  top: calc(env(safe-area-inset-top) + var(--s2));
+  display: flex; justify-content: center;
+  padding: 0 var(--s2); pointer-events: none;
+}
+@media (min-width: 900px) { .toaster { justify-content: flex-end; padding-right: var(--s4); } }
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: var(--s1);
+  width: min(420px, 100%);
+  padding: var(--s2) var(--s1) var(--s2) var(--s3);
+  border-radius: var(--r-sheet);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--panel-shadow), 0 0 0 1px var(--line);
+  animation: toast-in 360ms var(--ease-spring);
+}
+@keyframes toast-in { from { transform: translateY(-120%); opacity: 0; } }
+.toast-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); text-align: left; }
+.toast-text { min-width: 0; display: flex; flex-direction: column; }
+.toast-title { font-weight: 700; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast-body { color: var(--text-2); font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast-close { color: var(--text-3); }

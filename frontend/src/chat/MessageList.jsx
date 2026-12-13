@@ -1,12 +1,15 @@
 // The scrolling list of messages: day separators, "unread" divider, clusters (consecutive
-// messages from one person share one tail and one name), load older on scroll up, and a
-// jump-to-latest button. Marks messages read while the newest one is on screen.
+// messages from one person share one tail and one name), group events ("Alice added Bob"),
+// the "… is typing" bubble, load older on scroll up, and a jump-to-latest button.
+// Marks messages read while the newest one is on screen.
 // Owner: Maryam
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useChat } from "../realtime/useChat";
 import { useChats } from "../chats/ChatsContext";
-import { dayKey, formatDayLabel } from "../ui/format";
+import Avatar from "../ui/Avatar";
+import { colorVars, dayKey, displayName, formatDayLabel, systemText } from "../ui/format";
+import MessageActions from "./MessageActions";
 import MessageBubble from "./MessageBubble";
 
 const CLUSTER_GAP_MS = 5 * 60 * 1000;   // same sender within 5 minutes = one cluster
@@ -16,10 +19,13 @@ const LOAD_OLDER_PX = 240;
 const keyOf = (m) => `${m.sender_id}:${m.client_msg_id}`;
 const timeOf = (m) => m.time_sent ?? m.sent_at;
 
-export default function MessageList({ groupId, messages, isGroup, peerName, onSend }) {
+export default function MessageList({ groupId, messages, isGroup, peerName, onSend, onReply }) {
   const chat = useChat();
   const { users, ensureUser } = useChats();
-  const { me, markRead, loadOlder, historyEnd, retry, discard } = chat;
+  const { me, markRead, loadOlder, historyEnd, retry, discard, react } = chat;
+  const typingIds = chat.typingByGroup[groupId] ?? [];
+  const [actions, setActions] = useState(null);     // { message, rect } while the menu is open
+  const [highlight, setHighlight] = useState(null); // message_id flashed after jumping to it
   const scroller = useRef(null);
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -30,7 +36,7 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
   const [unreadFrom] = useState(() => chat.readUpTo[groupId] ?? null);
   const firstUnreadKey = useMemo(() => {
     if (unreadFrom == null) return null;
-    const m = messages.find((x) => x.message_id > unreadFrom && x.sender_id !== me);
+    const m = messages.find((x) => x.message_id > unreadFrom && x.sender_id !== me && x.kind === "text");
     return m ? keyOf(m) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unreadFrom]);
@@ -62,9 +68,11 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
       }
       const k = keyOf(m);
       if (k === firstUnreadKey) out.push({ type: "unread", key: "unread" });
+      if (m.kind === "system") { out.push({ type: "system", key: k, m }); return; }
       const prev = messages[i - 1];
       const next = messages[i + 1];
       const close = (a, b) => a && b && a.sender_id === b.sender_id
+        && a.kind !== "system" && b.kind !== "system"
         && dayKey(timeOf(a)) === dayKey(timeOf(b))
         && Math.abs(new Date(timeOf(b)) - new Date(timeOf(a))) < CLUSTER_GAP_MS;
       out.push({
@@ -78,11 +86,28 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
     return out;
   }, [messages, firstUnreadKey]);
 
-  // Names for senders we have not met yet (group chats).
+  // Names for senders we have not met yet (group chats, and people named in group events).
   useEffect(() => {
-    if (!isGroup) return;
-    for (const id of new Set(messages.map((m) => m.sender_id))) if (!users[id]) ensureUser(id);
-  }, [isGroup, messages, users, ensureUser]);
+    const ids = new Set(messages.map((m) => m.sender_id));
+    for (const m of messages) if (m.system?.user_id) ids.add(m.system.user_id);
+    for (const id of typingIds) ids.add(id);
+    for (const id of ids) if (!users[id]) ensureUser(id);
+  }, [messages, typingIds, users, ensureUser]);
+
+  // ---- actions on one message ----
+  const openActions = useCallback((message, rect) => rect && setActions({ message, rect }), []);
+  const closeActions = useCallback(() => setActions(null), []);
+  const onReact = useCallback((messageId, emoji) => react(groupId, messageId, emoji), [react, groupId]);
+
+  // Tapping a reply's quote: scroll to the original and flash it.
+  const jumpTo = useCallback((messageId) => {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (!el) return;
+    stuck.current = false;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlight(messageId);
+    setTimeout(() => setHighlight((h) => (h === messageId ? null : h)), 1400);
+  }, []);
 
   // ---- scrolling ----
 
@@ -217,25 +242,52 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
             if (item.type === "day") return <div key={item.key} className="day-sep"><span>{item.label}</span></div>;
             if (item.type === "unread") return <div key="unread" className="unread-divider"><span>Unread messages</span></div>;
             const { m } = item;
+            if (item.type === "system") {
+              return (
+                <div key={item.key} className={`sys-line${freshKeys.has(item.key) ? " is-fresh" : ""}`} id={`msg-${m.message_id}`}>
+                  <span>{systemText(m.system, m.sender_id, me, users)}</span>
+                </div>
+              );
+            }
             return (
               <MessageBubble
                 key={item.key}
                 message={m}
                 mine={m.sender_id === me}
+                me={me}
                 sender={users[m.sender_id]}
+                users={users}
                 showName={isGroup && item.first && m.sender_id !== me}
                 showAvatar={isGroup && item.last && m.sender_id !== me}
                 indent={isGroup && m.sender_id !== me}
                 first={item.first}
                 last={item.last}
                 fresh={freshKeys.has(item.key)}
+                highlighted={highlight != null && m.message_id === highlight}
                 onRetry={retry}
                 onDiscard={discard}
+                onReact={onReact}
+                onReply={onReply}
+                onActions={openActions}
+                onJump={jumpTo}
               />
             );
           })}
+
+          {typingIds.length > 0 && <TypingBubble ids={typingIds} users={users} isGroup={isGroup} />}
         </div>
       </div>
+
+      {actions && (
+        <MessageActions
+          message={actions.message}
+          rect={actions.rect}
+          mine={actions.message.sender_id === me}
+          onReact={onReact}
+          onReply={onReply}
+          onClose={closeActions}
+        />
+      )}
 
       <button
         type="button"
@@ -247,6 +299,25 @@ export default function MessageList({ groupId, messages, isGroup, peerName, onSe
         <ChevronDown size={22} />
         {unseen > 0 && <span className="badge">{unseen}</span>}
       </button>
+    </div>
+  );
+}
+
+// Three dots bouncing in a bubble, where the next message will appear. In a group, the avatars
+// of whoever is typing sit beside it.
+function TypingBubble({ ids, users, isGroup }) {
+  const first = ids[0];
+  return (
+    <div className={`msg is-theirs is-first is-last typing-msg${isGroup ? " is-indented" : ""}`} style={colorVars(first)}
+      aria-label={`${ids.map((id) => displayName(users[id])).join(", ")} typing`}>
+      {isGroup && (
+        <span className="msg-avatar typing-avatars">
+          {ids.slice(0, 2).map((id) => <Avatar key={id} name={displayName(users[id])} colorId={id} size={30} />)}
+        </span>
+      )}
+      <div className="msg-row">
+        <div className="bubble typing-bubble"><span /><span /><span /></div>
+      </div>
     </div>
   );
 }

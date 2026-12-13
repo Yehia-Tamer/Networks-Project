@@ -12,11 +12,13 @@ import { displayName } from "../ui/format";
 import ChatRow from "./ChatRow";
 import { useChats } from "./ChatsContext";
 import { useFlipList } from "../motion/hooks";
+import UnlockForm from "../crypto/UnlockForm";
 import "./chats.css";
 
 export default function ChatList({ activeId }) {
   const { user } = useAuth();
-  const { onlineUserIds } = useChat();
+  const { onlineUserIds, keyring, keyVersion } = useChat();
+  const locked = keyVersion >= 0 && !keyring.isUnlocked();
   const { chatList, status, error, groupsApiMissing } = useChats();
   const go = useGo();
   const [query, setQuery] = useState("");
@@ -53,6 +55,7 @@ export default function ChatList({ activeId }) {
       </div>
 
       <div className="pane-body">
+        {locked && <div className="list-unlock"><UnlockForm compact /></div>}
         {groupsApiMissing && (
           <p className="list-note">
             The server doesn't have the chats API yet, so this list is built from the messages on this phone.

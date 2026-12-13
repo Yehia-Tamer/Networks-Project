@@ -155,3 +155,36 @@ a.row:hover { text-decoration: none; }
 .add-people .row:hover { background: var(--surface-3); }
 
 .group-row.danger { color: var(--danger); font-weight: 600; }
+
+/* ---------------------------------------------------------------- live previews */
+
+.chat-row-preview { animation: label-in 200ms var(--ease-out); }
+.preview-text.is-typing { color: var(--online); font-weight: 600; display: inline-flex; align-items: baseline; }
+.preview-text.is-system { font-style: italic; }
+.dots { display: inline-flex; gap: 2px; margin-left: 2px; }
+.dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: typing-dot 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 150ms; }
+.dots i:nth-child(3) { animation-delay: 300ms; }
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+/* ---------------------------------------------------------------- rename + encryption */
+
+.info-name { display: inline-flex; align-items: center; gap: 2px; }
+.edit-btn { width: 32px; height: 32px; color: var(--text-3); }
+.edit-group { width: min(100%, 340px); display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s1); }
+.edit-actions { display: flex; gap: var(--s2); justify-content: flex-end; }
+.edit-actions .btn { height: 40px; }
+
+.encryption-card .row-with-icon { font-weight: 650; }
+.safety-code {
+  display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between;
+  margin: var(--s2) 0 var(--s1);
+  font-size: 22px; font-weight: 750; letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 360px) { .safety-code { grid-template-columns: repeat(2, auto); justify-content: space-around; row-gap: 4px; } }
+.safety-code span { animation: pop-in 300ms var(--ease-spring) both; animation-delay: calc(var(--i) * 50ms); }
+.encryption-note { font-size: var(--fs-sm); color: var(--text-2); line-height: 1.45; }
+.info-panel .group-note + .group-title { margin-top: var(--s6); }
