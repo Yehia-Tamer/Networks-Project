@@ -9,6 +9,7 @@ of the code never needs to know which transport a phone is using:
     "sse"  Server-Sent Events + HTTP POST, protocol 2       (here)
     "tcp"  raw TCP socket, bonus UDP-vs-TCP comparison      (realtime/gateway.py)
     "udp"  raw UDP datagrams, bonus UDP-vs-TCP comparison   (realtime/gateway.py)
+    "rtc"  UDP from the phone app, over a WebRTC data channel (realtime/webrtc.py)
 
 Everything is in memory, so run uvicorn with ONE worker: a second worker would have its own
 manager and would not know about phones connected to the first one.
@@ -27,7 +28,7 @@ from fastapi import WebSocket
 
 from app.schemas.ws import PresenceFrame, ServerFrame, sse_event
 
-PROTOCOLS = ("ws", "sse", "tcp", "udp")
+PROTOCOLS = ("ws", "sse", "tcp", "udp", "rtc")
 EVENT_LOG_SIZE = 300        # newest events kept for the metrics page's live feed
 TIMING_SAMPLES = 500        # newest "time to save" samples kept, per protocol
 SERIES_SECONDS = 120        # the metrics charts show the last 2 minutes, one point per second
@@ -374,6 +375,7 @@ class ConnectionManager:
             "active_sse": by_proto_count["sse"],
             "active_tcp": by_proto_count["tcp"],
             "active_udp": by_proto_count["udp"],
+            "active_rtc": by_proto_count["rtc"],
             "connections_total": self.connections_total,
             "connections_peak": self.connections_peak,
             "messages_in": self.messages_in,

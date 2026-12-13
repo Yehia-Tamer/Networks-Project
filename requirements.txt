@@ -12,3 +12,4 @@ httpx                  # needed by FastAPI's TestClient
 pytest
 httpx2
 websockets
+aiortc                 # the app's UDP option (WebRTC data channels); the rest runs without it

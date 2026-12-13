@@ -2,11 +2,11 @@
   min-height: 100dvh; background: var(--wall);
   /* One colour per transport, taken from the avatar palette so nothing new competes with yellow
      (yellow stays "you": your own phone on the map). UDP's link is also dashed: no connection. */
-  --p-ws: #1c1f24; --p-sse: #8b93a1; --p-tcp: #2f62d6; --p-udp: #c94f28;
+  --p-ws: #1c1f24; --p-sse: #8b93a1; --p-tcp: #2f62d6; --p-udp: #c94f28; --p-rtc: #6f4ccc;
 }
-:root[data-theme="dark"] .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; }
+:root[data-theme="dark"] .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; --p-rtc: #b49cff; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; }
+  :root:not([data-theme="light"]) .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; --p-rtc: #b49cff; }
 }
 .metrics-header {
   position: sticky; top: 0; z-index: 5;
@@ -217,3 +217,21 @@
 .stacked { max-height: 150px; width: 100%; }
 .netmap svg { max-width: 820px; margin: 0 auto; }
 .band { opacity: 0.9; }
+
+
+/* ================================================================ the app's UDP option (rtc) */
+/* Purple, and dashed like raw UDP (no connection), with longer dashes to tell the two apart. */
+.net-link.is-rtc { stroke: var(--p-rtc); stroke-dasharray: 9 5; }
+.net-packet.is-rtc { fill: var(--p-rtc); }
+.net-node-proto.is-rtc { fill: var(--p-rtc); }
+.legend-item.is-rtc i { background: repeating-linear-gradient(90deg, var(--p-rtc) 0 6px, transparent 6px 9px); }
+.band.is-rtc { fill: var(--p-rtc); }
+.proto-pill.is-rtc::before { background: var(--p-rtc); border-radius: 2px; }
+.feed-item.via-rtc .feed-dot { background: var(--p-rtc); }
+.compare-bar.is-rtc { background: var(--p-rtc); }
+.compare-bar.is-rtc-e2e {
+  background: repeating-linear-gradient(135deg, var(--p-rtc) 0 4px, color-mix(in srgb, var(--p-rtc) 55%, transparent) 4px 8px);
+}
+.loss-control { display: flex; flex-direction: column; gap: var(--s2); }
+.loss-control .segmented { max-width: 360px; }
+.udp-title { margin-top: var(--s6); }

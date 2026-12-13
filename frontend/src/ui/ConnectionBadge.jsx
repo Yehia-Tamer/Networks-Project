@@ -1,6 +1,6 @@
 import { useChat } from "../realtime/useChat";
 
-export const PROTOCOL_LABEL = { ws: "WebSocket", sse: "SSE" };
+export const PROTOCOL_LABEL = { ws: "WebSocket", sse: "SSE", rtc: "UDP" };
 
 // The live link at a glance: which protocol is carrying messages and how fast the laptop answers.
 export default function ConnectionBadge({ onClick }) {

@@ -66,6 +66,21 @@ def raw_port() -> int | None:
 # The two connection kinds (same send() as WebSocket / SSE, see manager.py)
 # ---------------------------------------------------------------------------
 
+def fit_sync_batch(frame: ServerFrame, limit: int) -> ServerFrame:
+    """A sync_batch can hold 500 messages: far too big for one datagram. Keep only as many as
+    fit in `limit` bytes and say has_more, so the client asks for the next part.
+    Used by raw UDP here and by the in-app UDP option (realtime/webrtc.py)."""
+    if not isinstance(frame, SyncBatchFrame) or len(frame.model_dump_json()) <= limit:
+        return frame
+    kept = []
+    for message in frame.messages:
+        trial = SyncBatchFrame(messages=[*kept, message], has_more=True)
+        if kept and len(trial.model_dump_json()) > limit:
+            break
+        kept.append(message)  # always at least one, even if that one alone is big
+    return SyncBatchFrame(messages=kept, has_more=True)
+
+
 class TCPConnection(BaseConnection):
     protocol = "tcp"
 
@@ -89,17 +104,7 @@ class UDPConnection(BaseConnection):
         self.addr = addr
 
     def prepare(self, frame: ServerFrame) -> ServerFrame:
-        """A sync_batch can hold 500 messages: far too big for one datagram. Keep only as many as
-        fit in MAX_SYNC_DATAGRAM and say has_more, so the client asks for the next part."""
-        if not isinstance(frame, SyncBatchFrame) or len(frame.model_dump_json()) <= MAX_SYNC_DATAGRAM:
-            return frame
-        kept = []
-        for message in frame.messages:
-            trial = SyncBatchFrame(messages=[*kept, message], has_more=True)
-            if kept and len(trial.model_dump_json()) > MAX_SYNC_DATAGRAM:
-                break
-            kept.append(message)  # always at least one, even if that one alone is big
-        return SyncBatchFrame(messages=kept, has_more=True)
+        return fit_sync_batch(frame, MAX_SYNC_DATAGRAM)
 
     async def send(self, frame: ServerFrame) -> int:
         data = frame.model_dump_json().encode()
@@ -108,23 +113,23 @@ class UDPConnection(BaseConnection):
 
 
 # ---------------------------------------------------------------------------
-# Shared: what to do once a client is logged in
+# Shared: what to do once a client is logged in (also used by realtime/webrtc.py)
 # ---------------------------------------------------------------------------
 
-async def _register(conn: BaseConnection) -> None:
+async def register_connection(conn: BaseConnection) -> None:
     if manager.connect(conn):
         await manager.broadcast_presence(conn.user_id, online=True)
     await manager.send_to_connection(conn, WelcomeFrame(user_id=conn.user_id, transport=conn.protocol))
     await manager.send_presence_snapshot(conn)
 
 
-async def _unregister(conn: BaseConnection) -> None:
+async def unregister_connection(conn: BaseConnection) -> None:
     if manager.disconnect(conn):
         protocol.save_last_seen(conn.user_id)
         await manager.broadcast_presence(conn.user_id, online=False)
 
 
-async def _handle_raw(conn: BaseConnection, raw: bytes) -> None:
+async def handle_raw_frame(conn: BaseConnection, raw: bytes | str) -> None:
     """One frame from a logged-in TCP / UDP client: count it, check it, handle it."""
     manager.count_frame_in(raw, conn)
     try:
@@ -156,17 +161,17 @@ async def handle_tcp_client(reader: asyncio.StreamReader, writer: asyncio.Stream
             return
         conn = TCPConnection(writer, user_id, peer)
         manager.count_frame_in(first, conn)
-        await _register(conn)
+        await register_connection(conn)
 
         # 2. One frame per line until the client closes the connection.
         while line := await reader.readline():
             if line.strip():
-                await _handle_raw(conn, line)
+                await handle_raw_frame(conn, line)
     except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, ValueError):
         pass  # gone, too slow to say hello, or a line longer than MAX_TCP_LINE
     finally:
         if conn is not None:
-            await _unregister(conn)
+            await unregister_connection(conn)
         writer.close()
 
 
@@ -200,7 +205,7 @@ class UDPGateway(asyncio.DatagramProtocol):
         except ValidationError:
             self.invalid += 1
             if conn is not None:
-                await _handle_raw(conn, data)  # counts it and answers invalid_frame
+                await handle_raw_frame(conn, data)  # counts it and answers invalid_frame
             return
 
         if isinstance(frame, HelloFrame):
@@ -214,7 +219,7 @@ class UDPGateway(asyncio.DatagramProtocol):
             if conn is None:
                 conn = self.sessions[addr] = UDPConnection(self.transport, addr, user_id)
                 manager.count_frame_in(data, conn)
-                await _register(conn)
+                await register_connection(conn)
             else:
                 manager.count_frame_in(data, conn)  # a repeated hello (the welcome was lost)
                 await manager.send_to_connection(conn, WelcomeFrame(user_id=user_id, transport="udp"))
@@ -231,7 +236,7 @@ class UDPGateway(asyncio.DatagramProtocol):
             await self._drop(addr)
             return
 
-        await _handle_raw(conn, data)
+        await handle_raw_frame(conn, data)
 
     def _reply(self, addr, frame: ServerFrame) -> None:
         """Answer an address that is not logged in (so it is not counted under any user)."""
@@ -241,7 +246,7 @@ class UDPGateway(asyncio.DatagramProtocol):
     async def _drop(self, addr) -> None:
         conn = self.sessions.pop(addr, None)
         if conn is not None:
-            await _unregister(conn)
+            await unregister_connection(conn)
 
     async def expire_idle_forever(self, every: float = 5.0) -> None:
         """UDP never tells us a client left. Drop sessions that have been silent too long."""
