@@ -12,6 +12,7 @@ import ChatWindow from "../chat/ChatWindow";
 import Settings from "../settings/Settings";
 import { useChat } from "../realtime/useChat";
 import { useIsWide } from "../ui/hooks";
+import Toaster from "../ui/Toaster";
 import { APP_NAME } from "../config";
 import "./shell.css";
 
@@ -35,12 +36,13 @@ export default function AppShell() {
     : <NoChatOpen />;
 
   if (!wide) {
-    return <div className="shell is-narrow">{groupId ? main : side}</div>;
+    return <div className="shell is-narrow">{groupId ? main : side}<Toaster /></div>;
   }
   return (
     <div className="shell">
       <aside className="shell-side">{side}</aside>
       <main className="shell-main">{main}</main>
+      <Toaster />
     </div>
   );
 }

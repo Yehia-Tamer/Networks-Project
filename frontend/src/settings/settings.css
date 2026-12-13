@@ -16,3 +16,6 @@
 
 .row-with-icon { display: inline-flex; align-items: center; gap: var(--s3); font-weight: 550; }
 .group-row.danger { color: var(--danger); font-weight: 650; }
+
+.mono-ish { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+

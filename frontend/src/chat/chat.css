@@ -34,6 +34,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chat-sub.is-online { color: var(--online); }
+.chat-sub.is-typing { color: var(--online); font-weight: 600; }
 /* "online", "last seen", "Connecting…": the new line eases in when it changes. */
 .chat-sub { animation: label-in 240ms var(--ease-out); }
 
@@ -212,12 +213,10 @@
 
 /* ---------------------------------------------------------------- composer */
 
+.composer-wrap { flex: none; background: var(--surface); border-top: 1px solid var(--line); }
 .composer {
-  flex: none;
   display: flex; align-items: flex-end; gap: var(--s2);
   padding: var(--s2) max(var(--s3), calc((100% - 820px) / 2 + var(--s3))) calc(env(safe-area-inset-bottom) + var(--s2));
-  background: var(--surface);
-  border-top: 1px solid var(--line);
 }
 .composer-field {
   flex: 1; position: relative;
@@ -269,6 +268,179 @@
 @media (min-width: 1200px) {
   .chat.has-info > .chat-header,
   .chat.has-info > .messages-wrap,
-  .chat.has-info > .composer,
+  .chat.has-info > .composer-wrap,
   .chat.has-info > .chat-gone { margin-right: 380px; }
 }
+
+/* ================================================================ livelier messages */
+
+/* The bubble sits in a row with its react button (desktop hover). Mine: button on the left. */
+.msg-row { display: flex; align-items: center; gap: 2px; width: 100%; min-width: 0; }
+.is-mine > .msg-row { flex-direction: row-reverse; }
+.bubble { transition: transform 220ms var(--ease-out); touch-action: pan-y; }
+.msg.is-dragging .bubble { transition: none; }
+@media (pointer: coarse) { .bubble { -webkit-touch-callout: none; user-select: none; } }
+
+.react-btn {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 50%;
+  color: var(--text-3);
+  opacity: 0; transform: scale(0.8);
+  transition: opacity 120ms, transform 160ms var(--ease-out), background-color 120ms;
+}
+.react-btn:hover { background: var(--surface); color: var(--text); }
+@media (hover: hover) {
+  .msg:hover .react-btn, .react-btn:focus-visible { opacity: 1; transform: none; }
+}
+@media (hover: none) { .react-btn { display: none; } }
+
+/* Swipe right to reply: the arrow fades in beside the bubble as it moves. */
+.swipe-hint {
+  position: absolute; left: -34px; top: 50%; translate: 0 -50%;
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--surface); color: var(--text-2); box-shadow: var(--bubble-shadow);
+}
+
+/* Jumped to from a reply's quote: one soft flash. */
+.msg.is-highlighted .bubble { animation: flash 1.3s var(--ease-out); }
+@keyframes flash {
+  0%, 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--you) 70%, transparent); }
+  100% { box-shadow: var(--bubble-shadow); }
+}
+
+/* Lock in the time corner of encrypted messages. */
+.meta-lock { opacity: 0.8; }
+.lock-room { display: inline-block; width: 13px; }
+.msg-text.is-locked { display: inline; font-style: italic; color: var(--text-2); }
+.is-mine .msg-text.is-locked { color: var(--you-meta); }
+.msg-text.is-locked svg { vertical-align: -1px; margin-right: 2px; }
+
+/* ---------------------------------------------------------------- reply quotes */
+
+.quote {
+  display: flex; flex-direction: column; align-items: flex-start;
+  width: 100%; min-width: 120px;
+  margin: 2px -4px 5px -6px; padding: 5px 9px 6px 10px;
+  border-radius: 10px;
+  border-left: 3px solid var(--name);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  text-align: left; font-size: var(--fs-sm); line-height: 1.3;
+  transition: background-color 120ms;
+}
+.quote:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.is-mine .quote { background: color-mix(in srgb, var(--on-you) 9%, transparent); border-left-color: color-mix(in srgb, var(--on-you) 55%, transparent); }
+.quote-name { font-weight: 700; color: var(--name); }
+.is-mine .quote-name { color: var(--on-you); }
+.quote-text {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-2);
+}
+.is-mine .quote-text { color: var(--you-meta); }
+:root[data-theme="dark"] .quote { border-left-color: var(--name-d); }
+:root[data-theme="dark"] .is-theirs .quote-name { color: var(--name-d); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .quote { border-left-color: var(--name-d); }
+  :root:not([data-theme="light"]) .is-theirs .quote-name { color: var(--name-d); }
+}
+
+/* The bar above the composer while replying. */
+.reply-bar {
+  display: flex; align-items: center; gap: var(--s2);
+  max-width: 820px; margin: 0 auto;
+  padding: var(--s2) var(--s2) 0 var(--s4);
+  animation: label-in 200ms var(--ease-out);
+}
+.reply-bar-text {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  padding: 4px 10px; border-left: 3px solid var(--name);
+  font-size: var(--fs-sm); line-height: 1.3;
+}
+
+/* ---------------------------------------------------------------- reactions */
+
+/* Pills hang off the bottom edge of the bubble, on the sender's side. */
+.reactions {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  margin-top: -7px; padding: 0 8px; position: relative; z-index: 1;
+  max-width: min(80%, 560px);
+}
+.is-mine > .reactions { justify-content: flex-end; }
+.reaction {
+  display: inline-flex; align-items: center; gap: 3px;
+  height: 24px; padding: 0 7px; border-radius: var(--r-pill);
+  background: var(--surface); box-shadow: 0 0 0 1.5px var(--wall), var(--bubble-shadow);
+  font-size: 14px; line-height: 1;
+  transition: transform 140ms var(--ease-out), background-color 140ms;
+  animation: pop-in 260ms var(--ease-spring);
+}
+.reaction:active { transform: scale(0.9); }
+.reaction.is-mine { background: color-mix(in srgb, var(--you) 45%, var(--surface)); }
+.reaction-emoji { display: inline-block; animation: pop-in 260ms var(--ease-spring); }
+.reaction-count { font-size: var(--fs-xs); font-weight: 750; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.msg.has-reactions + .msg { margin-top: 6px; }
+
+/* ---------------------------------------------------------------- group events */
+
+.sys-line { display: flex; justify-content: center; margin: var(--s3) 0 var(--s1); }
+.sys-line span {
+  max-width: 85%; padding: 4px 11px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  font-size: 12.5px; font-weight: 550; color: var(--text-2); text-align: center; text-wrap: balance;
+}
+.sys-line.is-fresh span { animation: pop-in 280ms var(--ease-spring); }
+
+/* ---------------------------------------------------------------- typing */
+
+.typing-msg { margin-top: var(--s2); animation: msg-in-theirs 220ms var(--ease-out) both; transform-origin: 0 100%; }
+.typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: 12px 14px; min-height: 36px; }
+.typing-bubble span {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--text-3);
+  animation: typing-dot 1.2s ease-in-out infinite;
+}
+.typing-bubble span:nth-child(2) { animation-delay: 150ms; }
+.typing-bubble span:nth-child(3) { animation-delay: 300ms; }
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.typing-avatars { display: flex; }
+.typing-avatars .avatar + .avatar { margin-left: -12px; box-shadow: 0 0 0 2px var(--wall); }
+
+/* ---------------------------------------------------------------- message menu */
+
+.actions-layer { position: fixed; inset: 0; z-index: 50; }
+@media (pointer: coarse) { .actions-layer { background: rgba(16, 24, 40, 0.18); animation: vt-fade-in 160ms ease-out; } }
+.actions {
+  position: fixed;
+  display: flex; flex-direction: column; gap: 6px;
+  transform-origin: 0 100%;
+}
+.actions.is-mine { transform-origin: 100% 100%; align-items: flex-end; }
+.actions.is-below { transform-origin: 0 0; }
+.actions.is-mine.is-below { transform-origin: 100% 0; }
+.actions.is-placed { animation: menu-in 200ms var(--ease-out); }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.92); } }
+.actions-emoji, .actions-list {
+  background: var(--surface); box-shadow: var(--panel-shadow), 0 0 0 1px var(--line);
+}
+.actions-emoji { display: flex; gap: 2px; padding: 5px; border-radius: var(--r-pill); }
+.actions-emoji button {
+  width: 40px; height: 40px; border-radius: 50%; font-size: 24px; line-height: 1;
+  transition: transform 160ms var(--ease-spring), background-color 120ms;
+  animation: pop-in 240ms var(--ease-spring) both; animation-delay: calc(var(--i) * 22ms);
+}
+.actions-emoji button:hover, .actions-emoji button:focus-visible { transform: scale(1.18); background: var(--surface-2); }
+.actions-emoji button.is-picked { background: color-mix(in srgb, var(--you) 45%, var(--surface)); }
+.actions-list { display: flex; flex-direction: column; min-width: 180px; padding: 4px; border-radius: var(--r-group); }
+.actions-list button {
+  display: flex; align-items: center; gap: var(--s3);
+  height: 42px; padding: 0 var(--s3); border-radius: 10px;
+  font-weight: 600; font-size: var(--fs-md); text-align: left;
+}
+.actions-list button:hover, .actions-list button:focus-visible { background: var(--surface-2); }
+
+/* ---------------------------------------------------------------- composer lock */
+
+.composer-lock { position: absolute; left: 14px; top: 50%; translate: 0 -50%; color: var(--text-3); pointer-events: none; }
+.composer textarea.has-lock { padding-left: 34px; }
+.msg.has-reactions .msg-avatar { bottom: 17px; }

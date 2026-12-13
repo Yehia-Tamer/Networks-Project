@@ -3,20 +3,22 @@ import TLink from "../motion/TLink";
 import { useChat } from "../realtime/useChat";
 import Avatar from "../ui/Avatar";
 import Ticks from "../ui/Ticks";
-import { firstName, formatListTime, groupColorId } from "../ui/format";
+import { firstName, formatListTime, groupColorId, previewText, typingText } from "../ui/format";
 import { useChats } from "./ChatsContext";
 import { hero, markHero } from "../motion/hero";
 
-// One line in the chat list. Owner: Gelan
+// One line in the chat list. While someone types there, the preview says so. Owner: Gelan
 function ChatRow({ chat, active, online }) {
   const { me } = useChat();
   const { users } = useChats();
   const last = chat.last;
-  const mine = last && last.sender_id === me;
+  const system = last?.kind === "system";
+  const mine = last && last.sender_id === me && !system;
   const group = !chat.isDirect && chat.peerId == null;
+  const typing = chat.typingIds?.length ? typingText(chat.typingIds, users, { group }) : "";
 
   let prefix = "";
-  if (last && !mine && group) prefix = `${firstName(users[last.sender_id])}: `;
+  if (last && !mine && !system && group) prefix = `${firstName(users[last.sender_id])}: `;
 
   return (
     <TLink
@@ -33,13 +35,17 @@ function ChatRow({ chat, active, online }) {
           <time className={`chat-row-time${chat.unread ? " is-unread" : ""}`}>{formatListTime(chat.lastTime)}</time>
         </div>
         <div className="chat-row-bottom">
-          <span className="chat-row-preview">
-            {mine && <Ticks state={last.state ?? "sent"} size={15} />}
-            {last ? (
-              <span className="preview-text">
-                {prefix && <span className="preview-sender">{prefix}</span>}
-                {last.content}
-              </span>
+          <span className="chat-row-preview" key={typing ? "typing" : "preview"}>
+            {typing ? (
+              <span className="preview-text is-typing">{typing}<span className="dots" aria-hidden="true"><i /><i /><i /></span></span>
+            ) : last ? (
+              <>
+                {mine && <Ticks state={last.state ?? "sent"} size={15} />}
+                <span className={`preview-text${system ? " is-system" : ""}`}>
+                  {prefix && <span className="preview-sender">{prefix}</span>}
+                  {previewText(last, me, users)}
+                </span>
+              </>
             ) : (
               <span className="preview-text is-empty">{chat.description || "No messages yet"}</span>
             )}

@@ -9,6 +9,8 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ.setdefault("JWT_SECRET", "test-secret-" + "x" * 52)
 os.environ.setdefault("ACCESS_TOKEN_EXPIRES_MINUTES", "60")
+# Don't open the raw TCP/UDP ports when the app starts inside a test (tests open their own).
+os.environ["RAW_PORT"] = "off"
 
 import pytest
 from sqlalchemy import create_engine

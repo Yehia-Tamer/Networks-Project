@@ -114,3 +114,44 @@ export function formatDuration(totalSeconds = 0) {
   if (m) return `${m} min ${s % 60} s`;
   return `${s} s`;
 }
+
+// ---------------------------------------------------------------- live chat text
+
+const nameOrYou = (id, me, users) => (id === me ? "You" : firstName(users[id]));
+
+// The line shown for a "system" message (a group change), e.g. "Maryam added Gelan".
+// The words are made on each phone, so each person sees "You" for themselves.
+export function systemText(event, actorId, me, users) {
+  const actor = nameOrYou(actorId, me, users);
+  const target = event.user_id === me ? "you" : firstName(users[event.user_id]);
+  switch (event.event) {
+    case "created": return `${actor} created the group${event.name ? ` "${event.name}"` : ""}`;
+    case "added": return `${actor} added ${target}`;
+    case "removed": return `${actor} removed ${target}`;
+    case "left": return `${actor} left`;
+    case "renamed": return `${actor} renamed the group to "${event.name}"`;
+    case "described": return `${actor} changed the group description`;
+    default: return `${actor} changed the group`;
+  }
+}
+
+// "Maryam is typing", "Maryam and Gelan are typing", "3 people are typing". Direct chats: "typing".
+export function typingText(ids, users, { group = true } = {}) {
+  if (!ids?.length) return "";
+  if (!group) return "typing";
+  if (ids.length === 1) return `${firstName(users[ids[0]])} is typing`;
+  if (ids.length === 2) return `${firstName(users[ids[0]])} and ${firstName(users[ids[1]])} are typing`;
+  return `${ids.length} people are typing`;
+}
+
+// One line of a message for previews (chat list, reply quotes, banners).
+export function previewText(m, me, users) {
+  if (!m) return "";
+  if (m.locked) return "Encrypted message";
+  if (m.kind === "system") return systemText(m.system ?? safeJSON(m.content), m.sender_id, me, users);
+  return m.content ?? "";
+}
+
+function safeJSON(text) {
+  try { return JSON.parse(text) || {}; } catch { return {}; }
+}

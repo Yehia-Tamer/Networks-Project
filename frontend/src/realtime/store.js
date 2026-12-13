@@ -12,13 +12,25 @@
 //                    message is either stored on the server or still here. Never neither.
 //   readUpTo         groupId -> last message_id *I* have read (for unread badges).
 //   unreadHints      groupId -> unread count from GET /groups, waiting for the catch-up to finish.
-//   peerReadUpTo     groupId -> last message_id the *others* have read (for read ticks).
+//   peerReads        groupId -> { userId -> last message_id they have read } (live `read` frames)
+//   peerReadUpTo     groupId -> how far EVERY other member has read = the minimum (read ticks).
+//   typing           groupId -> { userId -> when the "typing" stops showing }
+//   lastIncoming     the newest live message from someone else (in-app banner + sound)
+//   lastSystem       the newest live "Alice added Bob" line (the chats list reloads that group)
+//
+// Message kinds (MessageOut.kind): "text", "reaction" (content = emoji, reply_to_id = target)
+// and "system". Contents may be end-to-end encrypted ("e2e1:..."): the store keeps them exactly
+// as they travel, and realtime/view.js decrypts them for the screens.
 //
 // Owner: Yehia
 import { loadJSON, saveJSON, userKey } from "./storage";
 
 const CACHE_PER_GROUP = 300; // older messages are fetched again over REST when scrolling up
 const LATENCY_SAMPLES = 50;
+const TYPING_SHOWS_MS = 5000; // phones repeat `typing` every ~2.5 s while the person types
+// Latency is kept per protocol AND per encryption setting, for the two comparisons.
+const EMPTY_LATENCY = { ws: [], sse: [], "ws+e2e": [], "sse+e2e": [] };
+const EMPTY_CRYPTO = { encryptMs: [], plainBytes: [], wireBytes: [] };
 
 // Stored messages by message_id; pending ones (no id yet) after them, by the time they were sent.
 function compareMessages(a, b) {
@@ -36,8 +48,12 @@ const fromServer = (m) => ({
   client_msg_id: m.client_msg_id,
   content: m.content,
   time_sent: m.time_sent,
+  kind: m.kind || "text",
+  reply_to_id: m.reply_to_id ?? null,
   state: "sent",
 });
+
+const isText = (m) => (m.kind || "text") === "text";
 
 export function createChatStore(userId) {
   const keys = {
@@ -45,6 +61,7 @@ export function createChatStore(userId) {
     outbox: userKey(userId, "outbox"),
     read: userKey(userId, "readUpTo"),
     latency: userKey(userId, "latency"),
+    crypto: userKey(userId, "cryptoStats"),
   };
 
   // messages and lastId are saved together, so they can never disagree after a reload.
@@ -58,9 +75,15 @@ export function createChatStore(userId) {
     historyEnd: {},                // groupId -> true when there is nothing older on the server
     readUpTo: loadJSON(keys.read, {}),
     unreadHints: {},               // groupId -> unread_count from GET /groups, until resolved
+    peerReads: {},
     peerReadUpTo: {},
+    groupMembers: {},              // groupId -> member ids, when known (for peerReadUpTo)
+    typing: {},
+    lastIncoming: null,
+    lastSystem: null,
     onlineUserIds: new Set(),
-    latency: loadJSON(keys.latency, { ws: [], sse: [] }),
+    latency: { ...EMPTY_LATENCY, ...loadJSON(keys.latency, {}) },
+    crypto: { ...EMPTY_CRYPTO, ...loadJSON(keys.crypto, {}) },
     outboxSize: 0,
   };
 
@@ -89,6 +112,7 @@ export function createChatStore(userId) {
     saveJSON(keys.cache, { lastId: state.lastId, messagesByGroup: trimmed });
     saveJSON(keys.read, state.readUpTo);
     saveJSON(keys.latency, state.latency);
+    saveJSON(keys.crypto, state.crypto);
   }
 
   function saveOutbox() {
@@ -153,15 +177,21 @@ export function createChatStore(userId) {
 
   // ----------------------------------------------------------------- outgoing messages
 
+  // While waiting for its ack, my message is shown from the outbox. If it is going to be
+  // encrypted, the outbox holds the plain text until it is sealed (sealEntry), and the bubble
+  // keeps showing that text: only the copy that goes on the wire is encrypted.
   function pendingMessage(e, senderId) {
     return {
       message_id: null,
       group_id: e.group_id,
       sender_id: senderId,
       client_msg_id: e.client_msg_id,
-      content: e.content,
+      content: e.plain ?? e.content,
       time_sent: null,
       sent_at: e.sent_at,
+      kind: e.kind || "text",
+      reply_to_id: e.reply_to_id ?? null,
+      e2e: !!(e.seal || e.plain != null),
       state: "sending",
     };
   }
@@ -177,6 +207,27 @@ export function createChatStore(userId) {
     if (outbox.delete(clientMsgId)) saveOutbox();
   }
 
+  // The message was encrypted: from now on the outbox holds (and every resend carries) exactly
+  // this ciphertext, so a resend is byte-for-byte the same message.
+  function sealEntry(clientMsgId, wire, { encryptMs, plainBytes } = {}) {
+    const entry = outbox.get(clientMsgId);
+    if (!entry || !entry.seal) return;
+    entry.plain = entry.content;
+    entry.content = wire;
+    entry.seal = false;
+    saveOutbox();
+    if (encryptMs != null) {
+      const add = (list, v) => [...list, v].slice(-LATENCY_SAMPLES);
+      set({
+        crypto: {
+          encryptMs: add(state.crypto.encryptMs, Math.round(encryptMs * 1000) / 1000),
+          plainBytes: add(state.crypto.plainBytes, plainBytes),
+          wireBytes: add(state.crypto.wireBytes, new TextEncoder().encode(wire).length),
+        },
+      });
+    }
+  }
+
   // The server stored my message (WebSocket `ack`, or the response to POST /messages).
   function ack({ client_msg_id, message_id, time_sent }) {
     const entry = outbox.get(client_msg_id);
@@ -189,8 +240,10 @@ export function createChatStore(userId) {
           return list.filter((m) => !(m.message_id == null && m.client_msg_id === client_msg_id));
         }
         return list
+          // From now on keep exactly what the server stored (the ciphertext, if it was
+          // encrypted), so this phone's cache matches every other member's.
           .map((m) => (m.message_id == null && m.client_msg_id === client_msg_id
-            ? { ...m, message_id, time_sent, state: "sent", error: undefined }
+            ? { ...m, message_id, time_sent, state: "sent", error: undefined, content: entry?.content ?? m.content, e2e: undefined }
             : m))
           .sort(compareMessages);
       });
@@ -275,14 +328,17 @@ export function createChatStore(userId) {
     return moveReadTo(groupId, messageId);
   }
 
-  // The server's "N unread" means: the N newest messages of the chat (anyone's) come after my
+  // The server's "N unread" means: the N newest text messages from OTHER people come after my
   // read position. With the chat's messages on the phone, that gives the exact position.
   function readPositionFor(groupId, unreadCount) {
-    const ids = (state.messagesByGroup[groupId] || [])
-      .filter((m) => m.message_id != null)
-      .map((m) => m.message_id);
-    if (unreadCount <= 0) return ids.at(-1) ?? 0;
-    return ids[ids.length - 1 - unreadCount] ?? 0;
+    const list = (state.messagesByGroup[groupId] || []).filter((m) => m.message_id != null);
+    if (unreadCount <= 0) return list.at(-1)?.message_id ?? 0;
+    const theirs = list.filter((m) => m.sender_id !== userId && isText(m));
+    const firstUnread = theirs[theirs.length - unreadCount];
+    if (!firstUnread) return 0;
+    // The newest message (anyone's) just before the first unread one.
+    const before = list.filter((m) => m.message_id < firstUnread.message_id).at(-1);
+    return before?.message_id ?? 0;
   }
 
   // From the groups API: my exact last_read_message_id if it gives one, else only unread_count.
@@ -303,10 +359,77 @@ export function createChatStore(userId) {
     }
   }
 
-  // From GET /groups/{id}: how far the other members have read (drives the double tick).
-  function setPeerRead(groupId, messageId) {
-    if (messageId == null || state.peerReadUpTo[groupId] === messageId) return;
-    set({ peerReadUpTo: { ...state.peerReadUpTo, [groupId]: messageId } }, { save: false });
+  // ---- how far the OTHER members have read (the double tick turns blue) ----
+
+  // My message counts as read when EVERY other member has read past it: the minimum.
+  function recomputePeer(groupId, reads, members) {
+    const others = (members ?? Object.keys(reads).map(Number)).filter((id) => id !== userId);
+    if (!others.length) return state.peerReadUpTo[groupId];
+    return Math.min(...others.map((id) => reads[id] ?? 0));
+  }
+
+  function storePeerReads(groupId, reads, members) {
+    const peer = recomputePeer(groupId, reads, members);
+    set({
+      peerReads: { ...state.peerReads, [groupId]: reads },
+      groupMembers: members ? { ...state.groupMembers, [groupId]: members } : state.groupMembers,
+      peerReadUpTo: peer == null ? state.peerReadUpTo : { ...state.peerReadUpTo, [groupId]: peer },
+    }, { save: false });
+  }
+
+  // From GET /groups/{id}: every member with their last_read_message_id.
+  function seedPeerReads(groupId, members) {
+    const reads = { ...state.peerReads[groupId] };
+    for (const m of members) {
+      if (m.last_read_message_id != null) reads[m.user_id] = Math.max(reads[m.user_id] ?? 0, m.last_read_message_id);
+    }
+    storePeerReads(groupId, reads, members.map((m) => m.user_id));
+  }
+
+  // A live `read` frame. From one of MY other phones: my own badge clears here too.
+  function applyReadReceipt({ group_id: groupId, user_id: uid, message_id: messageId }) {
+    if (uid === userId) { moveReadTo(groupId, messageId); return; }
+    const reads = state.peerReads[groupId] || {};
+    if ((reads[uid] ?? 0) >= messageId) return;
+    storePeerReads(groupId, { ...reads, [uid]: messageId }, state.groupMembers[groupId]);
+  }
+
+  // ---- "… is typing" ----
+
+  let typingTimer = null;
+  function setTyping(groupId, uid, on = true) {
+    const group = { ...state.typing[groupId] };
+    if (on) group[uid] = Date.now() + TYPING_SHOWS_MS;
+    else if (!(uid in group)) return;
+    else delete group[uid];
+    set({ typing: { ...state.typing, [groupId]: group } }, { save: false });
+    if (!typingTimer) typingTimer = setInterval(expireTyping, 1000);
+  }
+  function expireTyping() {
+    const now = Date.now();
+    let changed = false;
+    let any = false;
+    const next = {};
+    for (const [gid, users] of Object.entries(state.typing)) {
+      const kept = {};
+      for (const [uid, until] of Object.entries(users)) {
+        if (until > now) { kept[uid] = until; any = true; } else changed = true;
+      }
+      next[gid] = kept;
+    }
+    if (changed) set({ typing: next }, { save: false });
+    if (!any) { clearInterval(typingTimer); typingTimer = null; }
+  }
+
+  // ---- live events the screens react to ----
+
+  let eventSeq = 0;
+  function noteLive(message) {
+    if (message.sender_id !== userId && isText(message)) {
+      setTyping(message.group_id, message.sender_id, false); // they sent it: no longer typing
+      set({ lastIncoming: { seq: ++eventSeq, message } }, { save: false });
+    }
+    if (message.kind === "system") set({ lastSystem: { seq: ++eventSeq, message } }, { save: false });
   }
 
   // ----------------------------------------------------------------- presence + link
@@ -319,9 +442,11 @@ export function createChatStore(userId) {
     set({ onlineUserIds: next }, { save: false });
   }
 
-  function recordLatency(protocol, ms) {
-    const list = [...(state.latency[protocol] || []), Math.round(ms)].slice(-LATENCY_SAMPLES);
-    set({ latency: { ...state.latency, [protocol]: list } });
+  // protocol: "ws" | "sse"; encrypted: was this message end-to-end encrypted?
+  function recordLatency(protocol, ms, encrypted = false) {
+    const key = encrypted ? `${protocol}+e2e` : protocol;
+    const list = [...(state.latency[key] || []), Math.round(ms)].slice(-LATENCY_SAMPLES);
+    set({ latency: { ...state.latency, [key]: list } });
   }
 
   return {
@@ -346,17 +471,21 @@ export function createChatStore(userId) {
     syncFinished,
     setRtt: (rtt) => set({ rtt }, { save: false }),
     clearPresence: () => state.onlineUserIds.size && set({ onlineUserIds: new Set() }, { save: false }),
-    resetLatency: () => set({ latency: { ws: [], sse: [] } }),
+    resetLatency: () => set({ latency: { ...EMPTY_LATENCY }, crypto: { ...EMPTY_CRYPTO } }),
     ingest,
     markHistoryEnd,
     addPending,
+    sealEntry,
     ack,
     fail,
     retry,
     discard,
     markReadLocal,
     seedRead,
-    setPeerRead,
+    seedPeerReads,
+    applyReadReceipt,
+    setTyping,
+    noteLive,
     setPresence,
     recordLatency,
   };

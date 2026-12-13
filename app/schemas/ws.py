@@ -1,34 +1,36 @@
 """
-WebSocket protocol (protocol 1) — every frame is one JSON object with a "type".
+The real-time protocol: every frame is one JSON object with a "type".
 
-Phone -> server : send, sync, read, ping
-Server -> phone : ack, message, sync_batch, presence, error, pong
+The SAME frames travel over every transport, only the wrapping differs:
+    WebSocket  (protocol 1)  one frame per WebSocket text message          routers/ws.py
+    SSE        (protocol 2)  server -> phone as `event:` / `data:` lines    routers/stream.py
+    raw TCP    (bonus)       one frame per line ("\\n" ends a frame)         realtime/gateway.py
+    raw UDP    (bonus)       one frame per datagram                         realtime/gateway.py
 
-SSE (protocol 2) sends the same server -> phone frames as events; see sse_event().
+Phone -> server : send, sync, read, typing, ping, echo   (+ hello / bye on raw TCP and UDP)
+Server -> phone : ack, message, sync_batch, presence, read, typing, error, pong, echo, welcome
 
-How to use in routers/ws.py:
+How to use (routers/ws.py does exactly this):
 
     raw = await websocket.receive_text()
     try:
         frame = parse_client_frame(raw)
     except ValidationError as e:
-        await websocket.send_text(ErrorFrame(code="invalid_frame", detail=str(e)).model_dump_json())
-        continue
-
-    match frame:
-        case SendFrame():  ...
-        case SyncFrame():  ...
-        case ReadFrame():  ...
-        case PingFrame():  await websocket.send_text(PongFrame().model_dump_json())
+        ...send ErrorFrame(code="invalid_frame") and keep going...
+    await protocol.handle_frame(conn, frame)
 
 Owner: Yehia
 """
 from datetime import datetime
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from .message import ClientMsgId, Id, MessageContent, MessageOut
+from .message import ClientKind, ClientMsgId, Id, MessageContent, MessageOut, check_reaction_target
+
+# Largest payload an `echo` frame may carry (benchmarks send different sizes).
+# A UDP datagram holds at most 65,507 bytes, so stay below that with the JSON around it.
+MAX_ECHO_PAYLOAD = 60_000
 
 
 # ---------------------------------------------------------------------------
@@ -41,12 +43,20 @@ class ClientFrame(BaseModel):
 
 
 class SendFrame(ClientFrame):
-    """A new message. The server answers with `ack` once it is saved."""
+    """A new message. The server answers with `ack` once it is saved.
+    kind="reaction": content is one emoji (or "-" = remove), reply_to_id is the message."""
     type: Literal["send"]
     client_msg_id: ClientMsgId
     group_id: Id
     content: MessageContent
     sent_at: datetime | None = None  # phone's clock when "send" was pressed (latency metric)
+    kind: ClientKind = "text"
+    reply_to_id: Id | None = None
+
+    @model_validator(mode="after")
+    def _reaction_needs_target(self):
+        check_reaction_target(self.kind, self.reply_to_id)
+        return self
 
 
 class SyncFrame(ClientFrame):
@@ -56,10 +66,17 @@ class SyncFrame(ClientFrame):
 
 
 class ReadFrame(ClientFrame):
-    """I have read up to message_id in this group."""
+    """I have read up to message_id in this group. The other members are told (blue ticks)."""
     type: Literal["read"]
     group_id: Id
     message_id: Id
+
+
+class TypingFrame(ClientFrame):
+    """I am typing in this group. Phones send it every few seconds while the user types;
+    it is never stored, only passed on to the other members who are online."""
+    type: Literal["typing"]
+    group_id: Id
 
 
 class PingFrame(ClientFrame):
@@ -67,15 +84,37 @@ class PingFrame(ClientFrame):
     type: Literal["ping"]
 
 
-# Pydantic picks the right class by looking at "type" first.
-AnyClientFrame = Annotated[
-    Union[SendFrame, SyncFrame, ReadFrame, PingFrame],
-    Field(discriminator="type"),
+class EchoFrame(ClientFrame):
+    """Benchmark only: the server sends the same seq + payload straight back. Nothing is stored.
+    Used by tools/relay_cli.py to compare UDP, TCP and WebSocket with the same bytes."""
+    type: Literal["echo"]
+    seq: Annotated[int, Field(ge=0)]
+    payload: Annotated[str, Field(max_length=MAX_ECHO_PAYLOAD)] = ""
+
+
+class HelloFrame(ClientFrame):
+    """Raw TCP / UDP only: the first frame, carrying the login token. (A WebSocket gets the token
+    in its URL instead, because there is no HTTP request to put it in on raw sockets.)"""
+    type: Literal["hello"]
+    token: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class ByeFrame(ClientFrame):
+    """Raw UDP: "I am leaving". UDP has no connection to close, so without this the server only
+    notices a client is gone when it stops pinging (see UDP_IDLE_SECONDS in gateway.py)."""
+    type: Literal["bye"]
+
+
+AnyClientFrameType = Union[
+    SendFrame, SyncFrame, ReadFrame, TypingFrame, PingFrame, EchoFrame, HelloFrame, ByeFrame,
 ]
+
+# Pydantic picks the right class by looking at "type" first.
+AnyClientFrame = Annotated[AnyClientFrameType, Field(discriminator="type")]
 _client_frame_adapter = TypeAdapter(AnyClientFrame)
 
 
-def parse_client_frame(raw: str | bytes) -> SendFrame | SyncFrame | ReadFrame | PingFrame:
+def parse_client_frame(raw: str | bytes) -> AnyClientFrameType:
     """Turn the raw JSON text from the socket into a frame object.
 
     Raises pydantic.ValidationError if the JSON is broken, "type" is unknown,
@@ -98,7 +137,7 @@ class AckFrame(BaseModel):
 
 
 class MessageFrame(BaseModel):
-    """A new message in one of your chats."""
+    """A new message in one of your chats (text, reaction or system event)."""
     type: Literal["message"] = "message"
     message: MessageOut
 
@@ -117,10 +156,28 @@ class PresenceFrame(BaseModel):
     online: bool
 
 
+class ReadReceiptFrame(BaseModel):
+    """user_id has read up to message_id in group_id. Sent to every member (the reader's other
+    phones too, so their unread badges clear as well)."""
+    type: Literal["read"] = "read"
+    group_id: int
+    user_id: int
+    message_id: int
+
+
+class TypingNoticeFrame(BaseModel):
+    """user_id is typing in group_id. Phones show it for a few seconds unless it is repeated."""
+    type: Literal["typing"] = "typing"
+    group_id: int
+    user_id: int
+
+
 ErrorCode = Literal[
-    "invalid_frame",   # broken JSON, unknown type, missing or wrong field
-    "not_member",      # tried to send to / read a group you are not in
-    "server_error",    # something failed on our side (e.g. database down)
+    "invalid_frame",      # broken JSON, unknown type, missing or wrong field
+    "not_member",         # tried to send to / read a group you are not in
+    "bad_reference",      # reply_to_id is not a message in this chat (or not one you can react to)
+    "not_authenticated",  # raw TCP / UDP: the first frame was not a valid `hello`
+    "server_error",       # something failed on our side (e.g. database down)
 ]
 
 
@@ -136,7 +193,23 @@ class PongFrame(BaseModel):
     type: Literal["pong"] = "pong"
 
 
-ServerFrame = AckFrame | MessageFrame | SyncBatchFrame | PresenceFrame | ErrorFrame | PongFrame
+class EchoReplyFrame(BaseModel):
+    """Answer to `echo`: the same seq and payload, plus the server's clock."""
+    type: Literal["echo"] = "echo"
+    seq: int
+    payload: str
+    server_time: float
+
+
+class WelcomeFrame(BaseModel):
+    """Raw TCP / UDP: the `hello` was accepted. From now on this socket / address is user_id."""
+    type: Literal["welcome"] = "welcome"
+    user_id: int
+    transport: str
+
+
+ServerFrame = (AckFrame | MessageFrame | SyncBatchFrame | PresenceFrame | ReadReceiptFrame
+               | TypingNoticeFrame | ErrorFrame | PongFrame | EchoReplyFrame | WelcomeFrame)
 
 
 # ---------------------------------------------------------------------------

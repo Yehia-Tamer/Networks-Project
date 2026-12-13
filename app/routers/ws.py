@@ -3,8 +3,8 @@ Protocol 1: the WebSocket endpoint   ws://<laptop-ip>:8000/ws?token=<jwt>
 
 One TCP connection stays open, and both sides can send a frame at any time. Every frame is one
 JSON object with a "type" (defined in app/schemas/ws.py):
-    phone -> server : send, sync, read, ping
-    server -> phone : ack, message, sync_batch, presence, error, pong
+    phone -> server : send, sync, read, typing, ping, echo
+    server -> phone : ack, message, sync_batch, presence, read, typing, error, pong, echo
 
 Lifetime of one connection:
     1. check the token (before accepting the socket)
@@ -47,7 +47,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query("")):
         # 3. Read frames until the phone disconnects.
         while True:
             raw = await websocket.receive_text()
-            manager.count_frame_in(raw)
+            manager.count_frame_in(raw, conn)
             try:
                 frame = parse_client_frame(raw)
             except ValidationError as e:

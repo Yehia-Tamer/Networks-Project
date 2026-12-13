@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { clearToken, getToken, setToken } from "../api/client";
 import * as endpoints from "../api/endpoints";
 import { clearUserData } from "../realtime/storage";
+import { setUpKeys } from "../crypto/keyring";
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -36,6 +37,10 @@ export function AuthProvider({ children }) {
     setToken(data.access_token);
     // Fetch the profile before switching screens, so the app appears complete (no splash).
     const me = await endpoints.getMe();
+    // End-to-end encryption: the password is only in memory right now, so this is the moment to
+    // unlock (or create) this account's private key. If it fails (server too old, Wi-Fi blip),
+    // login still works: chats show "locked" and Settings offers to unlock with the password.
+    await setUpKeys(me.user_id, password).catch((err) => console.warn("[e2e] key setup failed:", err));
     loadedFor.current = data.access_token;
     setUser(me);
     setTokenState(data.access_token);

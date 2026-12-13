@@ -8,12 +8,21 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .message import MessageOut
+
 
 class GroupCreate(BaseModel):
     """Request body for creating a group."""
     name: str = Field(min_length=1, max_length=100)
     description: str | None = None
     member_ids: list[int] = Field(default_factory=list)
+
+
+class GroupUpdate(BaseModel):
+    """PATCH /groups/{id}: rename a group or change its description. Leave a field out to keep it."""
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class MemberAdd(BaseModel):
@@ -29,6 +38,9 @@ class MemberOut(BaseModel):
     username: str
     display_name: str | None = None
     joined_at: datetime
+    last_seen_at: datetime | None = None
+    # How far this member has read. Phones use the others' positions for the read ticks.
+    last_read_message_id: int | None = None
 
 
 class GroupOut(BaseModel):
@@ -53,5 +65,8 @@ class GroupSummary(BaseModel):
     description: str | None
     is_direct: bool
     created_at: datetime
-    last_message: str | None = None
+    last_message: str | None = None        # kept for older phones: just the text
+    last: MessageOut | None = None          # the whole newest message (phones decrypt it)
     unread_count: int = 0
+    last_read_message_id: int | None = None  # my own read position in this chat
+    member_ids: list[int] = Field(default_factory=list)
