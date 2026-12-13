@@ -7,7 +7,7 @@
 //                     already decrypted, with reactions and reply previews attached (view.js)
 //   send(groupId, text, { replyToId }), react(groupId, messageId, emoji), markRead(groupId, messageId)
 //   typing(groupId)   call while the user types; typingByGroup[groupId] = who is typing there
-//   protocol, setProtocol("ws" | "sse")   the comparison switch
+//   protocol, setProtocol("ws" | "sse" | "rtc")   the comparison switch ("rtc" = UDP, bonus)
 //   e2e, setE2E(true | false)             encrypt what I send (bonus feature, second comparison)
 //   onlineUserIds     Set of user ids that are online (green dots)
 //
@@ -25,6 +25,17 @@
 //                  sealed with the chat key (sealOutbox); from then on every resend carries the
 //                  same ciphertext. Nothing unsealed is ever transmitted.
 //
+// The UDP option ("rtc", a WebRTC data channel with no retransmission) can lose or reorder any
+// packet, so on it we add what TCP would otherwise give us:
+//   lost send       resent after 1.5 s without an ack instead of 10 s (same client_msg_id)
+//   lost message    every frame from the server has a packet number `pkt`; a jump means
+//                   something went missing, so we ask for a `sync` from `safeLastId`, the newest
+//                   id up to which we are sure we hold everything
+//   lost sync_batch the `sync` is asked again after 2 s without an answer
+//   lost read       resent every 2 s until the server echoes our own receipt back
+//   lost pong       the link is only called dead after 3 missed pongs in a row
+// Typing and presence stay best effort: losing one is harmless or fixed by the next one.
+//
 // Owner: Yehia
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore,
@@ -36,7 +47,7 @@ import { pingServer } from "../api/client";
 import { aadFor, encryptMessage } from "../crypto/e2e";
 import { createKeyring } from "../crypto/keyring";
 import { createChatStore } from "./store";
-import { openEventStream, openWebSocket } from "./transports";
+import { openEventStream, openRtc, openWebSocket } from "./transports";
 import { loadJSON, prefKey, saveJSON } from "./storage";
 import { buildChatView, decode } from "./view";
 import { finishTransitionNow } from "../motion/viewTransition";
@@ -46,6 +57,13 @@ const PONG_TIMEOUT_MS = 8000;    // no pong by then = the link is dead, reconnec
 const RESEND_AFTER_MS = 10000;   // no ack by then = resend (safe: same client_msg_id)
 const MAX_BACKOFF_MS = 15000;
 const TYPING_EVERY_MS = 2500;    // while typing, tell the others at most this often
+
+// The UDP option's reliability timers (see the comment at the top).
+const RTC_RESEND_AFTER_MS = 1500;
+const RTC_PING_EVERY_MS = 4000;  // also how soon a lost LAST message is noticed (pong's pkt jumps)
+const RTC_MISSED_PONGS = 3;
+const SYNC_RETRY_MS = 2000;
+const READ_RESEND_MS = 2000;
 
 const ChatContext = createContext(null);
 
@@ -112,7 +130,25 @@ export function ChatProvider({ children }) {
     let flushAgain = false;   // SSE: a message was added while a flush was running
     let sealing = false;
 
+    const framed = protocol !== "sse"; // WebSocket and UDP send frames on the link itself
+    const udp = protocol === "rtc";
+    // UDP reliability state, reset on every new connection.
+    let expectPkt = 1;          // the packet number we expect next from the server
+    let safeLastId = 0;         // we hold every message up to this id for sure
+    let resyncing = false;      // a sync is running to fill a gap (or the first catch-up)
+    let gapDuringResync = false;
+    let syncSentAt = 0;         // when the unanswered sync went out (0 = none waiting)
+    let syncAfter = 0;
+    let missedPongs = 0;
+    const readSentAt = new Map(); // groupId -> when we last sent that read (UDP resends)
+
     const isOnline = () => conn != null && store.getState().status === "online";
+
+    function requestSync(afterId) {
+      syncAfter = afterId;
+      syncSentAt = Date.now();
+      conn?.send({ type: "sync", after_id: afterId });
+    }
 
     // ---- encryption: seal waiting messages, oldest first ----
 
@@ -159,7 +195,7 @@ export function ChatProvider({ children }) {
     function onAcked(ack) {
       const entry = store.ack(ack);
       if (entry && entry.tries === 1 && entry.lastTry) {
-        store.recordLatency("ws", Date.now() - entry.lastTry, entry.plain != null);
+        store.recordLatency(udp ? "rtc" : "ws", Date.now() - entry.lastTry, entry.plain != null);
       }
     }
 
@@ -232,8 +268,12 @@ export function ChatProvider({ children }) {
     function flushReads() {
       if (!isOnline()) return;
       for (const [groupId, messageId] of pendingReads) {
-        if (protocol === "ws") {
-          if (conn.send({ type: "read", group_id: groupId, message_id: messageId })) pendingReads.delete(groupId);
+        if (framed) {
+          if (conn.send({ type: "read", group_id: groupId, message_id: messageId })) {
+            // UDP: keep it until our own receipt comes back (it may be lost on the way).
+            if (udp) readSentAt.set(groupId, Date.now());
+            else pendingReads.delete(groupId);
+          }
         } else {
           pendingReads.delete(groupId);
           postRead(groupId, messageId).catch(() => {
@@ -250,13 +290,36 @@ export function ChatProvider({ children }) {
       const now = Date.now();
       if (now - (lastTyping.get(groupId) ?? 0) < TYPING_EVERY_MS) return;
       lastTyping.set(groupId, now);
-      if (protocol === "ws") conn.send({ type: "typing", group_id: groupId });
+      if (framed) conn.send({ type: "typing", group_id: groupId });
       else postTyping(groupId).catch(() => {});
     }
 
     // ---- incoming frames (same JSON on both protocols) ----
 
+    // UDP: check the packet number before anything else.
+    function checkPacketNumber(pkt) {
+      if (pkt > expectPkt) {
+        store.noteUdp({ lost: pkt - expectPkt });
+        if (resyncing) gapDuringResync = true;
+        else {
+          resyncing = true;
+          gapDuringResync = false;
+          store.noteUdp({ resyncs: 1 });
+          requestSync(safeLastId); // everything after the last point where we had it all
+        }
+      } else if (pkt < expectPkt) {
+        store.noteUdp({ late: 1, lost: -1 }); // counted as lost, then it came after all
+      }
+      if (pkt >= expectPkt) expectPkt = pkt + 1;
+    }
+
     function onFrame(frame) {
+      if (udp && typeof frame.pkt === "number") checkPacketNumber(frame.pkt);
+      handleFrame(frame);
+      if (udp && !resyncing) safeLastId = store.getState().lastId;
+    }
+
+    function handleFrame(frame) {
       switch (frame.type) {
         case "ack":
           onAcked(frame);
@@ -271,9 +334,18 @@ export function ChatProvider({ children }) {
           break;
         case "sync_batch":
           store.ingest(frame.messages);
-          if (!frame.has_more) store.syncFinished();
-          // Batch was full: ask for the next one. (SSE does this loop on the server.)
-          if (frame.has_more && protocol === "ws") conn?.send({ type: "sync", after_id: store.getState().lastId });
+          if (!frame.has_more) {
+            store.syncFinished();
+            syncSentAt = 0;
+            if (udp && resyncing) {
+              if (gapDuringResync) { gapDuringResync = false; store.noteUdp({ resyncs: 1 }); requestSync(safeLastId); }
+              else resyncing = false; // nothing missing any more
+            }
+          } else if (framed) {
+            // Batch was full (or cut to fit one UDP packet): ask for the next one, after the
+            // last id IN this batch. (SSE does this loop on the server.)
+            requestSync(frame.messages.at(-1)?.message_id ?? syncAfter);
+          }
           break;
         case "presence":
           store.setPresence(frame.user_id, frame.online);
@@ -281,6 +353,10 @@ export function ChatProvider({ children }) {
           break;
         case "read":
           store.applyReadReceipt(frame);
+          if (frame.user_id === userId && (pendingReads.get(frame.group_id) ?? Infinity) <= frame.message_id) {
+            pendingReads.delete(frame.group_id); // UDP: the server has it
+            readSentAt.delete(frame.group_id);
+          }
           break;
         case "typing":
           store.setTyping(frame.group_id, frame.user_id);
@@ -297,6 +373,7 @@ export function ChatProvider({ children }) {
           break;
         case "pong":
           clearTimeout(pongTimer);
+          missedPongs = 0;
           store.setRtt(Math.round(performance.now() - pingStartedAt));
           break;
         default:
@@ -308,11 +385,15 @@ export function ChatProvider({ children }) {
 
     function sendPing() {
       if (!isOnline()) return;
-      if (protocol === "ws") {
+      if (framed) {
         pingStartedAt = performance.now();
         conn.send({ type: "ping" });
         clearTimeout(pongTimer);
-        pongTimer = setTimeout(() => conn?.close(), PONG_TIMEOUT_MS);
+        pongTimer = setTimeout(() => {
+          // On UDP one lost pong means nothing; several in a row mean the link is gone.
+          if (udp && ++missedPongs < RTC_MISSED_PONGS) return;
+          conn?.close();
+        }, udp ? RTC_PING_EVERY_MS - 200 : PONG_TIMEOUT_MS);
       } else {
         // SSE has no ping frame; measure one plain HTTP round trip instead.
         pingServer(PONG_TIMEOUT_MS).then((r) => !disposed && r.ok && store.setRtt(r.ms));
@@ -335,16 +416,26 @@ export function ChatProvider({ children }) {
           opened = true;
           attempt = 0;
           failedBeforeOpen = 0;
+          store.setLinkError("");
           store.setStatus("online");
-          if (protocol === "ws") {
+          if (framed) {
             // Catch up first, then resend anything not acked. Same socket = same order.
-            conn.send({ type: "sync", after_id: store.getState().lastId });
+            // (On UDP the catch-up counts as a resync: it is checked and asked again if lost.)
+            expectPkt = 1;
+            safeLastId = store.getState().lastId;
+            resyncing = udp;
+            gapDuringResync = false;
+            missedPongs = 0;
+            requestSync(store.getState().lastId);
           }
           flushOutbox({ reconnect: true });
           flushReads();
           sendPing();
           clearInterval(pingTimer);
-          pingTimer = setInterval(sendPing, PING_EVERY_MS);
+          pingTimer = setInterval(sendPing, udp ? RTC_PING_EVERY_MS : PING_EVERY_MS);
+        },
+        onFail(message) {
+          if (seq === connSeq && !disposed) store.setLinkError(message);
         },
         onFrame(frame) {
           if (seq === connSeq && !disposed) onFrame(frame);
@@ -361,9 +452,9 @@ export function ChatProvider({ children }) {
         },
       };
 
-      conn = protocol === "ws"
-        ? openWebSocket(token, handlers)
-        : openEventStream(token, store.getState().lastId, handlers);
+      if (protocol === "ws") conn = openWebSocket(token, handlers);
+      else if (protocol === "rtc") conn = openRtc(token, handlers);
+      else conn = openEventStream(token, store.getState().lastId, handlers);
     }
 
     function scheduleReconnect() {
@@ -397,16 +488,30 @@ export function ChatProvider({ children }) {
 
     // Resend anything that has waited too long for its ack (a lost frame, a half-dead link),
     // and retry sealing messages that could not be encrypted yet (offline when sent).
+    // On UDP this runs every 0.5 s and also retries lost syncs and reads.
     resendTimer = setInterval(() => {
       if (!isOnline()) return;
+      const now = Date.now();
+      if (udp) {
+        if (syncSentAt && now - syncSentAt > SYNC_RETRY_MS) { store.noteUdp({ syncRetries: 1 }); requestSync(syncAfter); }
+        for (const [groupId, messageId] of pendingReads) {
+          if (now - (readSentAt.get(groupId) ?? 0) > READ_RESEND_MS && conn.send({ type: "read", group_id: groupId, message_id: messageId })) {
+            if (readSentAt.has(groupId)) store.noteUdp({ readResends: 1 });
+            readSentAt.set(groupId, now);
+          }
+        }
+      }
       if (store.outboxEntries().some((e) => e.seal && !e.failed)) { flushOutbox(); return; }
       if (protocol === "sse") { flushOverHttp(false); return; }
-      const now = Date.now();
+      const resendAfter = udp ? RTC_RESEND_AFTER_MS : RESEND_AFTER_MS;
       for (const entry of store.outboxEntries()) {
         if (entry.seal) break;
-        if (!entry.failed && now - entry.lastTry > RESEND_AFTER_MS) transmit(entry);
+        if (!entry.failed && !entry.permanent && now - entry.lastTry > resendAfter) {
+          if (udp) store.noteUdp({ resends: 1 });
+          transmit(entry);
+        }
       }
-    }, 3000);
+    }, udp ? 500 : 3000);
 
     linkRef.current = {
       isOnline,
@@ -566,6 +671,8 @@ export function ChatProvider({ children }) {
     pendingCount: state.outboxSize,
     latency: state.latency,
     cryptoStats: state.crypto,
+    udpStats: state.udp,
+    linkError: state.linkError,
     lastIncoming: state.lastIncoming,
     lastSystem: state.lastSystem,
     retry,

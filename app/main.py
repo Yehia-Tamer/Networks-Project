@@ -9,6 +9,7 @@ On startup it also:
     - creates missing tables and adds columns added since (app/migrations.py)
     - starts the once-a-second sampler behind the metrics charts (realtime/manager.py)
     - opens the bonus raw TCP + UDP ports, default 9000 (realtime/gateway.py; RAW_PORT=off skips it)
+And on shutdown closes the phones' WebRTC (UDP) connections (realtime/webrtc.py).
 
 Owner: Yehia. Nobody else needs to edit this file: every router is already included below.
 """
@@ -22,8 +23,9 @@ from app import models  # noqa: F401  (importing it registers the tables on Base
 from app.database import Base, engine
 from app.migrations import add_missing_columns
 from app.realtime.gateway import gateway
+from app.realtime import webrtc
 from app.realtime.manager import manager
-from app.routers import auth, groups, keys, messages, metrics, stream, users, ws
+from app.routers import auth, groups, keys, messages, metrics, rtc, stream, users, ws
 
 # Create any missing tables, then add any missing columns (never changes or drops existing ones).
 Base.metadata.create_all(bind=engine)
@@ -37,6 +39,7 @@ async def lifespan(_app: FastAPI):
     yield
     sampler.cancel()
     await gateway.stop()
+    await webrtc.close_all()
 
 
 app = FastAPI(title="Real Time Chat API", lifespan=lifespan)
@@ -78,3 +81,4 @@ app.include_router(keys.router)      # /keys, /groups/{id}/keys  end-to-end encr
 app.include_router(metrics.router)   # /metrics               (Eyad)
 app.include_router(ws.router)        # /ws      protocol 1    (Yehia)
 app.include_router(stream.router)    # /stream  protocol 2    (Yehia)
+app.include_router(rtc.router)       # /rtc     the app's UDP option, over WebRTC (Yehia)

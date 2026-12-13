@@ -6,13 +6,15 @@
 //   live feed               what the server just did (connects, saves, catch-ups, ignored resends)
 //   timings                 how long saving a message takes, per protocol, and the fan-out after it
 //   by protocol             the same totals split by transport (the protocol comparison)
-//   encryption, raw ports   the two bonus features, seen from the server
+//   encryption, UDP         the two bonus features, seen from the server; the app's UDP option
+//                           has a switch that loses packets on purpose, for the demo
 //   measured on this phone  time until a message is saved: protocol x encryption
 //
 // Owner: Eyad
 import { useEffect, useMemo, useRef, useState } from "react";
 import BackButton from "../motion/BackButton";
-import { getMetrics } from "../api/endpoints";
+import { getMetrics, setSimulatedLoss } from "../api/endpoints";
+import Segmented from "../ui/Segmented";
 import { API_URL } from "../config";
 import { useChat } from "../realtime/useChat";
 import { useChats } from "../chats/ChatsContext";
@@ -216,8 +218,9 @@ export default function MetricsPage() {
             </section>
 
             <div className="metrics-columns">
-              <EncryptionPanel m={m} />
+              {m.webrtc && <AppUdpPanel w={m.webrtc} />}
               <GatewayPanel gateway={m.gateway} />
+              <EncryptionPanel m={m} />
             </div>
           </>
         )}
@@ -246,6 +249,35 @@ function EncryptionPanel({ m }) {
         <Row label="Average plain content" value={plainCount ? formatBytes(m.plain_bytes / plainCount) : "–"} />
       </div>
       <p className="group-note">The server can count and measure encrypted messages, but it never has the key to read them.</p>
+    </section>
+  );
+}
+
+// The app's UDP option, and the switch that loses packets on purpose.
+function AppUdpPanel({ w }) {
+  const [error, setError] = useState("");
+  const options = [0, 0.1, 0.3].map((rate) => ({ value: String(rate), label: rate ? `Lose ${rate * 100}%` : "No loss" }));
+  const pick = (value) => {
+    setError("");
+    setSimulatedLoss(Number(value)).catch((err) => setError(err.message));
+  };
+  return (
+    <section>
+      <h2 className="group-title">UDP from the app (WebRTC)</h2>
+      <div className="group">
+        <Row label="Server ready for UDP" value={w.available ? "Yes" : "No: run pip install aiortc"} strong />
+        <Row label="Phones connected over UDP" value={w.peers} />
+        <div className="group-row stack loss-control">
+          <span>Lose packets on purpose</span>
+          <Segmented label="Simulated packet loss" options={options} value={String(w.simulated_loss)} onChange={pick} />
+        </div>
+        <Row label="Dropped on purpose: to phones / from phones" value={`${w.dropped_out} / ${w.dropped_in}`} />
+      </div>
+      {error && <p className="group-note error-text">{error}</p>}
+      <p className="group-note">
+        For the demo: pick 30%, send messages from a phone set to UDP, and every message still
+        arrives exactly once. Set it back to No loss afterwards.
+      </p>
     </section>
   );
 }

@@ -42,6 +42,12 @@ export const postRead = (groupId, messageId) =>
 // Protocol 2's "I am typing" (the WebSocket sends a `typing` frame instead).
 export const postTyping = (groupId) => api(`/groups/${groupId}/typing`, { method: "POST" });
 
+// ---- the UDP option (WebRTC), Yehia ------------------------------------------
+// Signalling: send our offer (SDP), get the server's answer. After that, data goes over UDP.
+export const postRtcOffer = (offer) => api("/rtc/offer", { method: "POST", body: offer });
+// Drop this share of UDP packets on purpose (0 to 0.5), to show the reliability layer working.
+export const setSimulatedLoss = (rate) => api("/rtc/loss", { method: "PUT", body: { rate } });
+
 // ---- end-to-end encryption keys (Yehia) ------------------------------------
 export const getMyKey = () => api("/keys/me");
 export const putMyKey = (body) => api("/keys/me", { method: "PUT", body });

@@ -29,7 +29,9 @@ const CACHE_PER_GROUP = 300; // older messages are fetched again over REST when 
 const LATENCY_SAMPLES = 50;
 const TYPING_SHOWS_MS = 5000; // phones repeat `typing` every ~2.5 s while the person types
 // Latency is kept per protocol AND per encryption setting, for the two comparisons.
-const EMPTY_LATENCY = { ws: [], sse: [], "ws+e2e": [], "sse+e2e": [] };
+const EMPTY_LATENCY = { ws: [], sse: [], rtc: [], "ws+e2e": [], "sse+e2e": [], "rtc+e2e": [] };
+// What the UDP option's reliability layer did on this phone (useChat.jsx), until "Clear measurements".
+const EMPTY_UDP = { lost: 0, late: 0, resyncs: 0, resends: 0, syncRetries: 0, readResends: 0 };
 const EMPTY_CRYPTO = { encryptMs: [], plainBytes: [], wireBytes: [] };
 
 // Stored messages by message_id; pending ones (no id yet) after them, by the time they were sent.
@@ -62,6 +64,7 @@ export function createChatStore(userId) {
     read: userKey(userId, "readUpTo"),
     latency: userKey(userId, "latency"),
     crypto: userKey(userId, "cryptoStats"),
+    udp: userKey(userId, "udpStats"),
   };
 
   // messages and lastId are saved together, so they can never disagree after a reload.
@@ -84,6 +87,8 @@ export function createChatStore(userId) {
     onlineUserIds: new Set(),
     latency: { ...EMPTY_LATENCY, ...loadJSON(keys.latency, {}) },
     crypto: { ...EMPTY_CRYPTO, ...loadJSON(keys.crypto, {}) },
+    udp: { ...EMPTY_UDP, ...loadJSON(keys.udp, {}) },
+    linkError: "",                 // a connection problem the user can fix (shown in Settings)
     outboxSize: 0,
   };
 
@@ -113,6 +118,7 @@ export function createChatStore(userId) {
     saveJSON(keys.read, state.readUpTo);
     saveJSON(keys.latency, state.latency);
     saveJSON(keys.crypto, state.crypto);
+    saveJSON(keys.udp, state.udp);
   }
 
   function saveOutbox() {
@@ -471,7 +477,14 @@ export function createChatStore(userId) {
     syncFinished,
     setRtt: (rtt) => set({ rtt }, { save: false }),
     clearPresence: () => state.onlineUserIds.size && set({ onlineUserIds: new Set() }, { save: false }),
-    resetLatency: () => set({ latency: { ...EMPTY_LATENCY }, crypto: { ...EMPTY_CRYPTO } }),
+    resetLatency: () => set({ latency: { ...EMPTY_LATENCY }, crypto: { ...EMPTY_CRYPTO }, udp: { ...EMPTY_UDP } }),
+    // Add to the UDP reliability counters, e.g. noteUdp({ lost: 2 }).
+    noteUdp(counts) {
+      const next = { ...state.udp };
+      for (const [k, n] of Object.entries(counts)) next[k] = (next[k] ?? 0) + n;
+      set({ udp: next });
+    },
+    setLinkError: (linkError) => state.linkError !== linkError && set({ linkError }, { save: false }),
     ingest,
     markHistoryEnd,
     addPending,

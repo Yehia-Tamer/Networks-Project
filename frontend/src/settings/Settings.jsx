@@ -19,8 +19,9 @@ import { useTheme } from "../ui/theme";
 import "./settings.css";
 
 const PROTOCOL_NOTE = {
-  ws: "One connection stays open and carries messages both ways.",
+  ws: "One TCP connection stays open and carries messages both ways.",
   sse: "Messages arrive on an open event stream; each one you send is its own HTTP request.",
+  rtc: "Messages travel as UDP packets over a WebRTC data channel, which never resends anything. The app adds its own acks, resends and gap checks, so nothing is lost or doubled.",
 };
 
 const STATUS_TEXT = { online: "Connected", connecting: "Connecting…", offline: "Offline, retrying" };
@@ -32,7 +33,7 @@ const E2E_NOTE = {
 
 export default function Settings() {
   const { user, logout } = useAuth();
-  const { protocol, setProtocol, status, rtt, pendingCount, e2e, setE2E, keyring, keyVersion } = useChat();
+  const { protocol, setProtocol, status, rtt, pendingCount, e2e, setE2E, keyring, keyVersion, linkError } = useChat();
   const [theme, setTheme] = useTheme();
   const [sounds, setSounds] = useSoundsSetting();
   const unlocked = keyVersion >= 0 && keyring.isUnlocked();
@@ -63,11 +64,16 @@ export default function Settings() {
             <div className="group-row stack">
               <Segmented
                 label="Protocol"
-                options={[{ value: "ws", label: PROTOCOL_LABEL.ws }, { value: "sse", label: PROTOCOL_LABEL.sse }]}
+                options={[
+                  { value: "ws", label: PROTOCOL_LABEL.ws },
+                  { value: "sse", label: PROTOCOL_LABEL.sse },
+                  { value: "rtc", label: PROTOCOL_LABEL.rtc },
+                ]}
                 value={protocol}
                 onChange={setProtocol}
               />
               <p className="protocol-note" key={protocol}>{PROTOCOL_NOTE[protocol]}</p>
+              {linkError && <p className="protocol-note error-text" role="alert">{linkError}</p>}
             </div>
             <div className="group-row">
               <span>Status</span>

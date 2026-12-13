@@ -4,6 +4,7 @@ and only the transport differs:
     protocol 1  routers/ws.py        (WebSocket: phone sends frames on the open socket)
     protocol 2  routers/stream.py    (SSE: server pushes) + POST /messages in routers/messages.py
     bonus       realtime/gateway.py  (raw TCP and raw UDP, for the UDP vs TCP comparison)
+    bonus       realtime/webrtc.py   (the phone app's UDP option, over a WebRTC data channel)
 
 The rule for "no message loss": the message is committed to the database BEFORE anyone is told
 about it (ack to the sender, `message` to the other members). So a message is either saved, or
@@ -138,15 +139,20 @@ async def deliver_system_event(db: Session, group_id: int, actor_id: int, event:
 # Read receipts and typing: passed on to the other members, live
 # ---------------------------------------------------------------------------
 
-async def mark_read_and_tell(db: Session, group_id: int, user_id: int, message_id: int) -> None:
+async def mark_read_and_tell(db: Session, group_id: int, user_id: int, message_id: int,
+                             reply_to: BaseConnection | None = None) -> None:
     """Save "user read up to message_id" and, if it moved, tell every member's phones.
-    The sender's ticks turn blue right away; the reader's OTHER phones clear their badge."""
+    The sender's ticks turn blue right away; the reader's OTHER phones clear their badge.
+    Over the app's UDP option a `read` can be lost, so the phone resends it until it hears its own
+    receipt back: when nothing moved (a resend), that phone alone still gets the receipt."""
     if not group_repo.is_member(db, group_id, user_id):
         raise NotMemberError()
     manager.reads_in += 1
+    frame = ReadReceiptFrame(group_id=group_id, user_id=user_id, message_id=message_id)
     if message_repo.mark_read(db, group_id, user_id, message_id):
-        frame = ReadReceiptFrame(group_id=group_id, user_id=user_id, message_id=message_id)
         await manager.send_to_users(group_repo.member_ids(db, group_id), frame)
+    elif reply_to is not None and reply_to.protocol == "rtc":
+        await manager.send_to_connection(reply_to, frame)
 
 
 async def tell_typing(db: Session, group_id: int, user_id: int) -> None:
@@ -202,7 +208,7 @@ async def handle_frame(conn: BaseConnection, frame) -> None:
                 await send_sync(conn, frame.after_id)
             case ReadFrame():
                 with SessionLocal() as db:
-                    await mark_read_and_tell(db, frame.group_id, conn.user_id, frame.message_id)
+                    await mark_read_and_tell(db, frame.group_id, conn.user_id, frame.message_id, reply_to=conn)
             case TypingFrame():
                 with SessionLocal() as db:
                     await tell_typing(db, frame.group_id, conn.user_id)

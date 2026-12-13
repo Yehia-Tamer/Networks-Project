@@ -1,10 +1,59 @@
 # Bonus: UDP vs TCP
 
-Phone browsers can only open TCP connections (HTTP and WebSocket). To put UDP next to TCP, the
-server also speaks our chat protocol on raw sockets, and a terminal client on a second laptop
-talks to them. Owner: Yehia.
+UDP shows up in two places. The phone app has a third protocol, UDP over a WebRTC data channel,
+with our own reliability layer on top. And the server speaks the chat protocol on raw TCP and UDP
+sockets, for a terminal client and a benchmark. Owner: Yehia.
 
-## What runs where
+## UDP inside the phone app
+
+Settings → Connection now has three options: WebSocket, SSE and **UDP**.
+
+- A browser can't open a UDP socket, but a WebRTC data channel travels over UDP. Wireshark shows
+  UDP packets carrying DTLS and SCTP between the phone and the laptop.
+- The phone opens the channel with `ordered: false, maxRetransmits: 0`. Nothing below us resends
+  or reorders, so a lost packet stays lost.
+- Connecting is one HTTP request. The phone POSTs its offer (its addresses and keys) to
+  `/rtc/offer` and the server answers with its own (`app/routers/rtc.py`). After that, everything
+  goes over UDP. The server side is `app/realtime/webrtc.py`, using the `aiortc` library.
+- Our reliability layer (`frontend/src/realtime/useChat.jsx`):
+
+| What can be lost | How we notice | What we do |
+|---|---|---|
+| A `send` from the phone | No `ack` within 1.5 s | Resend with the same `client_msg_id`; the server stores it once |
+| A `message` to the phone | Every server frame has a packet number `pkt`; a jump means a loss | Ask for a `sync` from `safeLastId`, the newest id up to which we hold everything |
+| The `sync_batch` answer | No answer within 2 s | Ask again |
+| A `read` receipt | Our own receipt doesn't come back within 2 s | Resend it; the server echoes it even when nothing moved |
+| A `pong` | No pong | Only 3 missed pongs in a row count as a dead link |
+
+- Typing and presence stay best effort. Losing one is harmless.
+- Sync batches are cut to 1,100 bytes, so each fits in one packet.
+
+### Showing it works
+
+1. Set two phones to UDP.
+2. On the Metrics page, under "UDP from the app", pick **Lose 30%**. The server then drops 30% of
+   the UDP packets in each direction on purpose.
+3. Send 20 messages from each phone. Every one arrives once. The live feed shows the catch-ups,
+   and "What the UDP reliability layer did on this phone" counts the lost packets, resends and
+   resyncs.
+4. Set it back to **No loss**.
+
+We tested this with two browsers and 25 messages each way at 30% loss: 189 packets dropped, no
+message lost or doubled, and 3 resent copies ignored by the server.
+
+### Setup
+
+- `pip install aiortc` (already in `requirements.txt`).
+- WebRTC uses random UDP ports, so allow the Python program rather than one port. In PowerShell
+  as Administrator, with the project's venv active:
+  ```
+  $py = python -c "import sys; print(sys._base_executable)"
+  New-NetFirewallRule -DisplayName "Chat UDP (WebRTC)" -Direction Inbound -Program $py -Protocol UDP -Action Allow -Profile Private
+  ```
+- If phones stay on "Connecting…" with UDP selected, that rule is missing. If Settings says the
+  server can't do UDP, `aiortc` isn't installed.
+
+## The terminal client and raw sockets
 
 - The server (`app/realtime/gateway.py`, started with the app) opens:
   - TCP port 9000, one JSON frame per line
@@ -101,8 +150,12 @@ UDP has none. It is the clearest single result for the report.
 
 ## Questions the TA may ask
 
-- *Why can't the phones use UDP?* Browsers do not expose UDP sockets to web pages. WebRTC data
-  channels run over UDP, but they need a signalling server and DTLS, which is a different project.
+- *How do the phones send UDP if browsers have no UDP sockets?* Through a WebRTC data channel.
+  It runs over UDP, with DTLS for encryption and SCTP for framing. We set it to never retransmit
+  and not to keep order, so it behaves like plain UDP.
+- *If a message to a phone is lost, how does the phone know?* Every frame from the server has a
+  packet number. A jump from 7 to 9 means frame 8 is missing, so the phone asks for everything
+  after the last message id it is sure it has.
 - *How do you know who sent a UDP datagram?* By its source address, after that address sent a
   `hello` with a valid token.
 - *What if the `ack` is lost?* The client resends with the same `client_msg_id`. The server finds

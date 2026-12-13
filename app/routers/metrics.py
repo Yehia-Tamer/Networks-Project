@@ -11,6 +11,7 @@ One call returns everything the metrics page draws:
     timings       time to save a message (per protocol) and to fan it out, avg / p50 / p95
     events        what happened since ?after_event=N (connects, messages, syncs, errors...)
     gateway       the bonus raw TCP / UDP ports
+    webrtc        the app's UDP option: open peers and the simulated packet loss
 
 The page polls every second with ?after_event=<newest id it has>, so each poll only carries the
 new events.
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import database, models
 from app.oauth2 import get_current_user
+from app.realtime import webrtc
 from app.realtime.gateway import gateway
 from app.realtime.manager import PROTOCOLS, manager
 
@@ -69,4 +71,5 @@ def metrics(
         "last_event_id": manager.events[-1]["id"] if manager.events else 0,
         "names": {str(k): v for k, v in names.items()},
         "gateway": gateway.stats(),
+        "webrtc": webrtc.stats(),
     }

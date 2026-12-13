@@ -10,6 +10,8 @@ const ROWS = [
   ["ws+e2e", "WebSocket", true],
   ["sse", "SSE", false],
   ["sse+e2e", "SSE", true],
+  ["rtc", "UDP", false],
+  ["rtc+e2e", "UDP", true],
 ];
 
 function stats(list) {
@@ -32,7 +34,7 @@ function Row({ label, value }) {
 }
 
 export default function ThisPhone() {
-  const { protocol, rtt, status, latency, cryptoStats, resetLatency, e2e } = useChat();
+  const { protocol, rtt, status, latency, cryptoStats, resetLatency, e2e, udpStats } = useChat();
   const rows = ROWS.map(([key, name, encrypted]) => ({ key, name, encrypted, s: stats(latency[key]) }));
   const max = Math.max(...rows.map((r) => r.s?.avg ?? 0), 1);
   const enc = stats(cryptoStats.encryptMs);
@@ -67,6 +69,21 @@ export default function ThisPhone() {
           value={plain && wire ? `${Math.round(plain.avg)} B, then ${Math.round(wire.avg)} B (+${Math.round(wire.avg - plain.avg)} B)` : "–"}
         />
       </div>
+
+      <h2 className="group-title udp-title">What the UDP reliability layer did on this phone</h2>
+      <div className="group">
+        <Row label="Packets from the server that never arrived" value={Math.max(0, udpStats.lost)} />
+        <Row label="Packets that arrived out of order" value={udpStats.late} />
+        <Row label="Catch-ups asked for after a gap" value={udpStats.resyncs} />
+        <Row label="Messages sent again (no ack in 1.5 s)" value={udpStats.resends} />
+        <Row label="Catch-ups asked again (answer lost)" value={udpStats.syncRetries} />
+        <Row label="Read receipts sent again" value={udpStats.readResends} />
+      </div>
+      <p className="group-note">
+        Counted while the protocol is UDP, until you clear the measurements. With these, every
+        message still arrives exactly once:
+        lost ones come back through a catch-up, and resent ones are recognised by their id.
+      </p>
       <p className="group-note">
         Send a few messages, change the protocol or encryption in Settings, send a few more, then compare.
         Encryption adds a fixed 12-byte nonce, a 16-byte tag and base64&apos;s third, and only
