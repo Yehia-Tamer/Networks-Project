@@ -6,7 +6,9 @@ import BackButton from "../motion/BackButton";
 import { useEntrance } from "../motion/hooks";
 import { withTransition } from "../motion/viewTransition";
 import Segmented from "../ui/Segmented";
-import { ChevronRight, Activity } from "lucide-react";
+import { ChevronRight, Activity, Lock } from "lucide-react";
+import UnlockForm from "../crypto/UnlockForm";
+import { useSoundsSetting } from "../ui/sound";
 import { useAuth } from "../auth/AuthContext";
 import { API_URL } from "../config";
 import { useChat } from "../realtime/useChat";
@@ -23,10 +25,17 @@ const PROTOCOL_NOTE = {
 
 const STATUS_TEXT = { online: "Connected", connecting: "Connecting…", offline: "Offline, retrying" };
 
+const E2E_NOTE = {
+  on: "Messages you send are locked on this phone with your chat's key. The server stores and forwards them without being able to read them.",
+  off: "Messages you send travel as plain text. Turn this off only to compare speed and size with encryption on.",
+};
+
 export default function Settings() {
   const { user, logout } = useAuth();
-  const { protocol, setProtocol, status, rtt, pendingCount } = useChat();
+  const { protocol, setProtocol, status, rtt, pendingCount, e2e, setE2E, keyring, keyVersion } = useChat();
   const [theme, setTheme] = useTheme();
+  const [sounds, setSounds] = useSoundsSetting();
+  const unlocked = keyVersion >= 0 && keyring.isUnlocked();
   const navigate = useNavigate();
   const entrance = useEntrance();
   const signOut = () => withTransition(() => { logout(); navigate("/login", { replace: true }); });
@@ -82,7 +91,42 @@ export default function Settings() {
         </section>
 
         <section>
-          <h3 className="group-title">Appearance</h3>
+          <h3 className="group-title">End-to-end encryption</h3>
+          <div className="group">
+            {unlocked ? (
+              <>
+                <div className="group-row stack">
+                  <Segmented
+                    label="Encrypt what I send"
+                    options={[{ value: "on", label: "Encrypted" }, { value: "off", label: "Plain text" }]}
+                    value={e2e ? "on" : "off"}
+                    onChange={(v) => setE2E(v === "on")}
+                  />
+                  <p className="protocol-note" key={String(e2e)}>{E2E_NOTE[e2e ? "on" : "off"]}</p>
+                </div>
+                <div className="group-row">
+                  <span className="row-with-icon"><Lock size={16} /> This phone</span>
+                  <span className="value">Unlocked</span>
+                </div>
+                <div className="group-row">
+                  <span>Your key fingerprint</span>
+                  <span className="value mono-ish">{keyring.publicFingerprint()}</span>
+                </div>
+              </>
+            ) : (
+              <div className="group-row stack"><UnlockForm /></div>
+            )}
+          </div>
+          {unlocked && (
+            <p className="group-note">
+              Messages that arrive encrypted are always decrypted here, whatever this switch says.
+              Each chat's safety code is in its info screen.
+            </p>
+          )}
+        </section>
+
+        <section>
+          <h3 className="group-title">Appearance and sound</h3>
           <div className="group">
             <div className="group-row stack">
               <Segmented
@@ -90,6 +134,14 @@ export default function Settings() {
                 options={[{ value: "system", label: "Automatic" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}
                 value={theme}
                 onChange={setTheme}
+              />
+            </div>
+            <div className="group-row stack">
+              <Segmented
+                label="Sounds"
+                options={[{ value: "on", label: "Sounds on" }, { value: "off", label: "Silent" }]}
+                value={sounds ? "on" : "off"}
+                onChange={(v) => setSounds(v === "on")}
               />
             </div>
           </div>

@@ -1,0 +1,14 @@
+/* Unlock encryption (crypto/UnlockForm.jsx), in Settings and on top of the chat list. */
+.unlock { display: flex; flex-direction: column; gap: var(--s3); }
+.unlock-head { display: flex; gap: var(--s3); align-items: flex-start; }
+.unlock-head p { font-size: var(--fs-md); color: var(--text-2); line-height: 1.45; }
+.unlock-head strong { color: var(--text); font-weight: 650; }
+.unlock-icon {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--you); color: var(--on-you);
+}
+.unlock-row { display: flex; gap: var(--s2); }
+.unlock-row .input { height: 44px; }
+.unlock-row .btn { height: 44px; }
+.list-unlock { margin: 0 var(--s4) var(--s3); padding: var(--s3); border-radius: var(--r-group); background: var(--surface-2); }
+.list-unlock .input { background: var(--surface); }

@@ -23,6 +23,9 @@ export const addMember = (groupId, userId) =>
   api(`/groups/${groupId}/members`, { method: "POST", body: { user_id: userId } });
 export const removeMember = (groupId, userId) =>
   api(`/groups/${groupId}/members/${userId}`, { method: "DELETE" });
+// Rename a group or change its description; leave a field out to keep it.
+export const updateGroup = (groupId, fields) =>
+  api(`/groups/${groupId}`, { method: "PATCH", body: fields });
 
 // ---- messages (Maryam) -----------------------------------------------------
 // History, oldest first. beforeId = "older than this" (scroll up).
@@ -36,6 +39,15 @@ export const getHistory = (groupId, { beforeId, afterId, limit = 50 } = {}) => {
 export const postMessage = (body) => api("/messages", { method: "POST", body });
 export const postRead = (groupId, messageId) =>
   api(`/groups/${groupId}/read`, { method: "POST", body: { message_id: messageId } });
+// Protocol 2's "I am typing" (the WebSocket sends a `typing` frame instead).
+export const postTyping = (groupId) => api(`/groups/${groupId}/typing`, { method: "POST" });
+
+// ---- end-to-end encryption keys (Yehia) ------------------------------------
+export const getMyKey = () => api("/keys/me");
+export const putMyKey = (body) => api("/keys/me", { method: "PUT", body });
+export const getChatKeys = (groupId) => api(`/groups/${groupId}/keys`);
+export const postChatKeys = (groupId, version, keys) =>
+  api(`/groups/${groupId}/keys`, { method: "POST", body: { version, keys } });
 
 // ---- metrics (Eyad) --------------------------------------------------------
-export const getMetrics = () => api("/metrics");
+export const getMetrics = (afterEvent = 0) => api(`/metrics?after_event=${afterEvent}`);

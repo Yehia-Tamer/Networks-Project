@@ -2,8 +2,11 @@
  // Chats (groups) and people, loaded over REST and shared by every screen.
  //
  //   GET /groups           the chat list
- //   GET /groups/{id}      one chat with its members
+ //   GET /groups/{id}      one chat with its members (and how far each has read)
  //   GET /users/{id}       anyone we only know by id
+ //
+ // Group changes arrive live as "system" messages ("Alice added Bob"): when one arrives, the
+ // chat is loaded again, so names, members and the list update on every phone at once.
  //
  // Owner: Gelan
 
@@ -48,7 +51,9 @@ function normalizeGroup(g) {
     ? g.members.map(normalizeMember)
     : null;
 
-  const last = g.last_message;
+  // `last` is the whole newest message (it may be encrypted: describe() decrypts it);
+  // `last_message` is only its text, from servers older than this change.
+  const last = g.last ?? g.last_message;
 
   return {
     id: g.group_id ?? g.id,
@@ -59,7 +64,7 @@ function normalizeGroup(g) {
     members,
     memberIds: members
       ? members.map((m) => m.user_id)
-      : g.member_ids ?? null,
+      : g.member_ids?.length ? g.member_ids : null,
     lastMessage:
       last == null
         ? null
@@ -77,7 +82,7 @@ export function ChatsProvider({ children }) {
   const me = user.user_id;
 
   const chat = useChat();
-  const { seedRead, setPeerRead, setPresence } = chat;
+  const { seedRead, seedPeerReads, setPresence, decodeOne } = chat;
 
   const [groups, setGroups] = useState({});
   const [status, setStatus] = useState("loading");
@@ -147,19 +152,12 @@ export function ChatsProvider({ children }) {
       });
     }
 
-    const others = g.members.filter((m) => m.user_id !== me);
-
-    if (
-      others.length &&
-      others.every((m) => m.last_read_message_id !== undefined)
-    ) {
-      const reads = others.map(
-        (m) => m.last_read_message_id ?? 0
-      );
-
-      setPeerRead(g.id, Math.min(...reads));
+    // Everyone's read position: my messages turn "read" once all the others have read them.
+    // After this, live `read` frames keep it up to date.
+    if (g.members.every((m) => m.last_read_message_id !== undefined)) {
+      seedPeerReads(g.id, g.members);
     }
-  }, [me, rememberUsers, seedRead, setPeerRead]);
+  }, [me, rememberUsers, seedRead, seedPeerReads]);
 
   const putGroup = useCallback((raw) => {
     const g = normalizeGroup(raw);
@@ -290,6 +288,24 @@ export function ChatsProvider({ children }) {
     }
   }, [chat.status, refresh]);
 
+  // A live group change ("Alice added Bob", "renamed", "left"): load that chat again, and the
+  // whole list when it is a chat we don't know yet (we were just added) or we were removed.
+  const lastSystem = chat.lastSystem;
+  useEffect(() => {
+    if (!lastSystem) return;
+    const { group_id: gid, content } = lastSystem.message;
+    let event = {};
+    try { event = JSON.parse(content); } catch { /* not JSON: just reload */ }
+    const aboutMe = event.user_id === me || (event.event === "left" && lastSystem.message.sender_id === me);
+    if (aboutMe && (event.event === "removed" || event.event === "left")) {
+      refresh();
+      return;
+    }
+    loadGroup(gid, { force: true }).catch(() => {});
+    if (!knownIds.has(gid)) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastSystem]);
+
   // ---------------------------------------------------------------- actions
 
   const openDirect = useCallback(async (userId) => {
@@ -313,6 +329,12 @@ export function ChatsProvider({ children }) {
     );
   }, [putGroup]);
 
+  const updateGroup = useCallback(async (groupId, fields) => {
+    return putGroup(
+      await endpoints.updateGroup(groupId, fields)
+    );
+  }, [putGroup]);
+
   const removeMember = useCallback(async (groupId, userId) => {
     await endpoints.removeMember(groupId, userId);
 
@@ -332,7 +354,7 @@ export function ChatsProvider({ children }) {
   const describe = useCallback((g) => {
     const live = chat.messagesByGroup[g.id] || [];
     const newestLive = live.at(-1);
-    const last = newestLive ?? g.lastMessage;
+    const last = newestLive ?? (g.lastMessage?.summaryOnly ? g.lastMessage : decodeOne(g.lastMessage));
 
     const activity = Date.parse(
       newestLive?.time_sent ??
@@ -388,8 +410,9 @@ export function ChatsProvider({ children }) {
         chat.unreadByGroup[g.id] ??
         g.unreadCount ??
         0,
+      typingIds: chat.typingByGroup[g.id] ?? [],
     };
-  }, [chat.messagesByGroup, chat.unreadByGroup, me, users]);
+  }, [chat.messagesByGroup, chat.unreadByGroup, chat.typingByGroup, decodeOne, me, users]);
 
   // In fallback mode, use chats we have messages for.
   const effectiveGroups = useMemo(() => {
@@ -448,6 +471,7 @@ export function ChatsProvider({ children }) {
     createGroup,
     addMember,
     removeMember,
+    updateGroup,
     groupsApiMissing: status === "fallback",
   }), [
     status,
@@ -464,6 +488,7 @@ export function ChatsProvider({ children }) {
     createGroup,
     addMember,
     removeMember,
+    updateGroup,
   ]);
 
   return (
