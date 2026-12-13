@@ -8,10 +8,10 @@ Used by:
 Owner: Maryam
 """
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 # ---------------------------------------------------------------------------
 # Reusable field types
@@ -42,6 +42,11 @@ MessageContent = Annotated[str, StringConstraints(min_length=1, max_length=MAX_C
 # Database ids are always positive.
 Id = Annotated[int, Field(gt=0)]
 
+# What a phone may send. "system" messages are only ever written by the server.
+#   text      a normal message (may reply to another one with reply_to_id)
+#   reaction  content = one emoji, or "-" to take the reaction back; reply_to_id = the message
+ClientKind = Literal["text", "reaction"]
+
 
 # ---------------------------------------------------------------------------
 # Requests (phone -> server)
@@ -56,6 +61,19 @@ class MessageCreate(BaseModel):
     content: MessageContent
     # When the phone pressed "send" (used to measure latency). Optional.
     sent_at: datetime | None = None
+    kind: ClientKind = "text"
+    reply_to_id: Id | None = None
+
+    @model_validator(mode="after")
+    def _reaction_needs_target(self):
+        check_reaction_target(self.kind, self.reply_to_id)
+        return self
+
+
+def check_reaction_target(kind: str, reply_to_id: int | None) -> None:
+    """A reaction must say which message it is on. Shared with the WebSocket `send` frame."""
+    if kind == "reaction" and reply_to_id is None:
+        raise ValueError("A reaction needs reply_to_id (the message it reacts to)")
 
 
 class MarkRead(BaseModel):
@@ -79,6 +97,8 @@ class MessageOut(BaseModel):
     client_msg_id: str
     content: str
     time_sent: datetime
+    kind: str = "text"               # "text" | "reaction" | "system"
+    reply_to_id: int | None = None   # the message this one replies / reacts to
 
 
 class SyncResponse(BaseModel):

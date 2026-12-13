@@ -2,22 +2,29 @@
 """
 Chat (group) endpoints.
 
+Every change to a group (created, someone added / removed / left, renamed) is also stored as a
+"system" message and pushed live, so every member's phone updates at once ("Alice added Bob") and
+a phone that was offline sees it after the reconnect sync, like any other message.
+
 Owner: Gelan
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Response
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import database, models
 from app.oauth2 import get_current_user
+from app.realtime import protocol
 from app.repository import group as group_repo
+from app.repository import message as message_repo
 from app.schemas.group import (
     GroupCreate,
     GroupOut,
     GroupSummary,
+    GroupUpdate,
     MemberAdd,
     MemberOut,
 )
+from app.schemas.message import MessageOut
 
 router = APIRouter(prefix="/groups", tags=["groups"])
 
@@ -60,10 +67,20 @@ def _group_out(group: models.Group) -> GroupOut:
                 username=member.user.username,
                 display_name=member.user.display_name,
                 joined_at=member.joined_at,
+                last_seen_at=member.user.last_seen_at,
+                last_read_message_id=member.last_read_message_id,
             )
             for member in group.members
         ],
     )
+
+
+def _value_error_to_http(error: ValueError) -> HTTPException:
+    """Repository ValueErrors -> 400 for rules about direct chats, else 404."""
+    message = str(error)
+    if "direct chat" in message or "different users" in message:
+        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=message)
 
 
 @router.post(
@@ -71,7 +88,7 @@ def _group_out(group: models.Group) -> GroupOut:
     response_model=GroupOut,
     status_code=status.HTTP_201_CREATED,
 )
-def create_group(
+async def create_group(
     request: GroupCreate,
     db: Session = Depends(database.get_db),
     user: models.User = Depends(get_current_user),
@@ -91,6 +108,10 @@ def create_group(
             detail=str(error),
         )
 
+    # The first line of the chat. Pushing it is also what makes the new group appear in the
+    # other members' chat lists right away, without them refreshing.
+    await protocol.deliver_system_event(db, group.group_id, user.user_id,
+                                        {"event": "created", "name": group.name})
     return _group_out(group)
 
 
@@ -111,18 +132,7 @@ def open_direct_chat(
             user_b=user_id,
         )
     except ValueError as error:
-        error_message = str(error)
-
-        if "different users" in error_message:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=error_message,
-        )
+        raise _value_error_to_http(error)
 
     return _group_out(group)
 
@@ -143,22 +153,8 @@ def get_my_groups(
             (group.group_id, user.user_id),
         )
 
-        last_message = db.scalar(
-            select(models.Message)
-            .where(models.Message.group_id == group.group_id)
-            .order_by(models.Message.message_id.desc())
-            .limit(1)
-        )
-
+        last_message = message_repo.last_visible(db, group.group_id)
         last_read_id = membership.last_read_message_id or 0
-
-        unread_count = db.scalar(
-            select(func.count(models.Message.message_id))
-            .where(
-                models.Message.group_id == group.group_id,
-                models.Message.message_id > last_read_id,
-            )
-        )
 
         summaries.append(
             GroupSummary(
@@ -168,7 +164,10 @@ def get_my_groups(
                 is_direct=group.is_direct,
                 created_at=group.created_at,
                 last_message=last_message.content if last_message else None,
-                unread_count=unread_count or 0,
+                last=MessageOut.model_validate(last_message) if last_message else None,
+                unread_count=message_repo.unread_count(db, group.group_id, user.user_id, last_read_id),
+                last_read_message_id=membership.last_read_message_id,
+                member_ids=group_repo.member_ids(db, group.group_id),
             )
         )
 
@@ -183,30 +182,48 @@ def get_group_details(
     return _group_out(group)
 
 
+@router.patch("/{group_id}", response_model=GroupOut)
+async def update_group(
+    request: GroupUpdate,
+    group: models.Group = Depends(require_member),
+    db: Session = Depends(database.get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """Rename a group or change its description (any member may, like WhatsApp's default)."""
+    old_name, old_description = group.name, group.description
+    try:
+        group = group_repo.update_group(db, group.group_id, request.name, request.description)
+    except ValueError as error:
+        raise _value_error_to_http(error)
+
+    if group.name != old_name:
+        await protocol.deliver_system_event(db, group.group_id, user.user_id,
+                                            {"event": "renamed", "name": group.name})
+    if group.description != old_description:
+        await protocol.deliver_system_event(db, group.group_id, user.user_id,
+                                            {"event": "described"})
+    db.expire(group, ["members"])
+    return _group_out(group)
+
+
 @router.post("/{group_id}/members", response_model=GroupOut)
-def add_group_member(
+async def add_group_member(
     request: MemberAdd,
     group: models.Group = Depends(require_member),
     db: Session = Depends(database.get_db),
+    user: models.User = Depends(get_current_user),
 ):
     """Add a user to a normal group, never to a direct chat."""
+    already = group_repo.is_member(db, group.group_id, request.user_id)
     try:
         group_repo.add_member(db, group.group_id, request.user_id)
-
     except ValueError as error:
-        error_message = str(error)
+        raise _value_error_to_http(error)
 
-        if "direct chat" in error_message:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=error_message,
-        )
-
+    if not already:
+        # The new member is a member now, so they receive it too: the chat pops into their list.
+        await protocol.deliver_system_event(db, group.group_id, user.user_id,
+                                            {"event": "added", "user_id": request.user_id})
     db.expire(group, ["members"])
     return _group_out(group)
 
@@ -215,27 +232,19 @@ def add_group_member(
     "/{group_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def remove_group_member(
+async def remove_group_member(
     user_id: int,
     group: models.Group = Depends(require_member),
     db: Session = Depends(database.get_db),
+    user: models.User = Depends(get_current_user),
 ):
-    """Remove a user from a normal group, never from a direct chat."""
+    """Remove a user from a normal group, never from a direct chat. Removing yourself = leaving."""
     try:
         group_repo.remove_member(db, group.group_id, user_id)
-
     except ValueError as error:
-        error_message = str(error)
+        raise _value_error_to_http(error)
 
-        if "direct chat" in error_message:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=error_message,
-        )
-
+    event = {"event": "left"} if user_id == user.user_id else {"event": "removed", "user_id": user_id}
+    # Also sent to the person who left / was removed, so their phone closes the chat at once.
+    await protocol.deliver_system_event(db, group.group_id, user.user_id, event, also_to=(user_id,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

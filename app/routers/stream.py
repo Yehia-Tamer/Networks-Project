@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.realtime import protocol
-from app.realtime.manager import SSEConnection, manager
+from app.realtime.manager import SSEConnection, manager, peer_of
 
 router = APIRouter(tags=["realtime"])
 
@@ -39,7 +39,7 @@ async def stream(request: Request, token: str = Query(""), after_id: int = Query
     if user_id is None:
         raise HTTPException(status_code=401, detail="Could not validate credentials")
 
-    conn = SSEConnection(user_id)
+    conn = SSEConnection(user_id, peer_of(request.client))
 
     async def events():
         if manager.connect(conn):

@@ -5,17 +5,20 @@ not a member.
 
     GET  /groups/{id}/messages?after_id= | ?before_id= &limit=50  -> list of MessageOut
     POST /messages                -> MessageOut: 201 if new, 200 if it already existed
-    POST /groups/{id}/read        -> 204
+    POST /groups/{id}/read        -> 204   (the other members' ticks turn blue, live)
+    POST /groups/{id}/typing      -> 204   ("… is typing" on the other phones; protocol 2's
+                                            version of the WebSocket `typing` frame)
     GET  /sync?after_id=          -> SyncResponse
 
 Owner: Maryam
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app import database, models
 from app.oauth2 import get_current_user
 from app.realtime import protocol
+from app.realtime.manager import manager
 from app.repository import group as group_repo
 from app.repository import message as message_repo
 from app.schemas.message import MarkRead, MessageCreate, MessageOut, SyncResponse
@@ -53,6 +56,7 @@ def get_history(
 @router.post("/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
 async def send_message(
     request: MessageCreate,
+    http: Request,
     response: Response,
     db: Session = Depends(database.get_db),
     user: models.User = Depends(get_current_user),
@@ -60,11 +64,17 @@ async def send_message(
     """Send a message over HTTP (protocol 2). The response is the ack: it only comes back after
     the message is committed. Sending the same client_msg_id again returns the original message
     with 200 instead of storing a copy, so the phone can safely retry."""
+    # Count the whole request (headers + body) as protocol 2's bytes in, for the comparison.
+    headers = sum(len(k) + len(v) + 4 for k, v in http.headers.items())
+    manager.count_http_in(headers + int(http.headers.get("content-length") or 0), "sse")
     try:
         message, created = protocol.save_message(
-            db, user.user_id, request.group_id, request.client_msg_id, request.content)
+            db, user.user_id, request.group_id, request.client_msg_id, request.content,
+            kind=request.kind, reply_to_id=request.reply_to_id, protocol="sse")
     except protocol.NotMemberError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not a member of this chat")
+    except protocol.BadReferenceError:
+        raise HTTPException(422, "That message is not in this chat")
 
     if created:
         # Same fan-out as a WebSocket send: online members get it on /ws or /stream right away.
@@ -75,15 +85,26 @@ async def send_message(
 
 
 @router.post("/groups/{group_id}/read", status_code=status.HTTP_204_NO_CONTENT)
-def mark_read(
+async def mark_read(
     group_id: int,
     request: MarkRead,
     db: Session = Depends(database.get_db),
     user: models.User = Depends(get_current_user),
 ):
-    """"I have read up to this message" (used for unread counts)."""
+    """"I have read up to this message" (unread counts, and the senders' blue ticks)."""
     _require_member(db, group_id, user.user_id)
-    message_repo.mark_read(db, group_id, user.user_id, request.message_id)
+    await protocol.mark_read_and_tell(db, group_id, user.user_id, request.message_id)
+
+
+@router.post("/groups/{group_id}/typing", status_code=status.HTTP_204_NO_CONTENT)
+async def typing(
+    group_id: int,
+    db: Session = Depends(database.get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """"I am typing" from a phone on protocol 2 (it cannot send frames on its one-way stream)."""
+    _require_member(db, group_id, user.user_id)
+    await protocol.tell_typing(db, group_id, user.user_id)
 
 
 @router.get("/sync", response_model=SyncResponse)

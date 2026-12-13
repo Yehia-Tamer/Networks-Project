@@ -197,3 +197,25 @@ def list_user_groups(db: Session, user_id: int) -> list[models.Group]:
     )
 
     return list(db.scalars(statement).all())
+
+
+def update_group(db: Session, group_id: int, name: str | None = None,
+                 description: str | None = None) -> models.Group:
+    """Rename a group or change its description. Direct chats have no name to change."""
+    group = db.get(models.Group, group_id)
+
+    if group is None:
+        raise ValueError("Group does not exist")
+
+    if group.is_direct:
+        raise ValueError("Cannot rename a direct chat")
+
+    if name is not None:
+        group.name = name.strip()
+
+    if description is not None:
+        group.description = description.strip() or None
+
+    db.commit()
+    db.refresh(group)
+    return group
