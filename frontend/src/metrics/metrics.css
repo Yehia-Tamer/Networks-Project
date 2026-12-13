@@ -1,4 +1,13 @@
-.metrics-page { min-height: 100dvh; background: var(--wall); }
+.metrics-page {
+  min-height: 100dvh; background: var(--wall);
+  /* One colour per transport, taken from the avatar palette so nothing new competes with yellow
+     (yellow stays "you": your own phone on the map). UDP's link is also dashed: no connection. */
+  --p-ws: #1c1f24; --p-sse: #8b93a1; --p-tcp: #2f62d6; --p-udp: #c94f28;
+}
+:root[data-theme="dark"] .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .metrics-page { --p-ws: #e9ecf0; --p-sse: #6f7886; --p-tcp: #8eb0ff; --p-udp: #ff9e7c; }
+}
 .metrics-header {
   position: sticky; top: 0; z-index: 5;
   background: var(--surface); border-bottom: 1px solid var(--line);
@@ -50,7 +59,7 @@
 .value.is-strong { color: var(--text); font-weight: 750; }
 
 /* WebSocket vs SSE bars */
-.compare { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: var(--s3); }
+.compare { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: var(--s3); }
 .compare-name { font-size: var(--fs-md); color: var(--text-2); }
 .compare-track { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
 .compare-bar {
@@ -59,8 +68,152 @@
   transition: transform 500ms var(--ease-out);
 }
 .compare-bar.is-sse { background: var(--text-3); }
+/* Encrypted runs: the same colour, hatched, so the pairs line up by protocol. */
+.compare-bar.is-ws-e2e, .compare-bar.is-sse-e2e {
+  background: repeating-linear-gradient(135deg, var(--text) 0 4px, color-mix(in srgb, var(--text) 55%, transparent) 4px 8px);
+}
+.compare-bar.is-sse-e2e {
+  background: repeating-linear-gradient(135deg, var(--text-3) 0 4px, color-mix(in srgb, var(--text-3) 55%, transparent) 4px 8px);
+}
+.compare-name { display: flex; flex-direction: column; line-height: 1.2; }
+.compare-name small { font-size: var(--fs-xs); color: var(--text-3); }
 .compare-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; min-width: 110px; }
 .compare-value small { font-weight: 500; font-size: var(--fs-xs); color: var(--text-3); }
 
 .link-btn { color: var(--link); font-weight: 600; font-size: inherit; }
 .link-btn:hover { text-decoration: underline; }
+
+
+/* ================================================================ network map */
+
+.map-card { background: var(--surface); border-radius: var(--r-sheet); padding: var(--s4) var(--s4) var(--s3); }
+.map-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s3); }
+.map-title { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.map-sub { color: var(--text-2); font-size: var(--fs-md); margin-top: 2px; }
+.netmap { margin: var(--s2) 0 0; }
+.netmap svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.net-link { stroke-width: 2.25; stroke-linecap: round; opacity: 0.55; }
+.net-link.is-ws { stroke: var(--p-ws); }
+.net-link.is-sse { stroke: var(--p-sse); }
+.net-link.is-tcp { stroke: var(--p-tcp); }
+.net-link.is-udp { stroke: var(--p-udp); stroke-dasharray: 3 6; }
+
+.net-packet {
+  transform-box: view-box;
+  transform: translate(var(--x1), var(--y1));
+  opacity: 0;
+  animation: packet 820ms var(--ease-in-out) forwards;
+}
+.net-packet.is-ws { fill: var(--p-ws); }
+.net-packet.is-sse { fill: var(--p-sse); }
+.net-packet.is-tcp { fill: var(--p-tcp); }
+.net-packet.is-udp { fill: var(--p-udp); }
+@keyframes packet {
+  0% { transform: translate(var(--x1), var(--y1)); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translate(var(--x2), var(--y2)); opacity: 0; }
+}
+
+.net-server rect { fill: var(--text); }
+.net-server text { text-anchor: middle; fill: var(--surface); }
+.net-server-name { font-size: 15px; font-weight: 750; }
+.net-server-addr { font-size: 11px; font-weight: 550; opacity: 0.75; font-variant-numeric: tabular-nums; }
+
+.net-node { animation: node-in 380ms var(--ease-spring) both; }
+@keyframes node-in { from { opacity: 0; scale: 0.6; } }
+.net-node-ring { fill: var(--surface); }
+.net-node-dot { fill: var(--surface-2); }
+.net-node.is-me .net-node-dot { fill: var(--you); }
+.net-node-initials { text-anchor: middle; font-size: 13px; font-weight: 750; fill: var(--text); }
+.net-node.is-me .net-node-initials { fill: var(--on-you); }
+.net-node-label { text-anchor: middle; font-size: 13px; font-weight: 650; fill: var(--text); }
+.net-node-proto { text-anchor: middle; font-size: 11px; font-weight: 600; }
+.net-node-proto.is-ws { fill: var(--p-ws); }
+.net-node-proto.is-sse { fill: var(--text-2); }
+.net-node-proto.is-tcp { fill: var(--p-tcp); }
+.net-node-proto.is-udp { fill: var(--p-udp); }
+.net-empty { text-anchor: middle; font-size: 13px; fill: var(--text-3); }
+
+.net-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.legend-item i { width: 14px; height: 3px; border-radius: 2px; background: var(--p-ws); }
+.legend-item.is-sse i { background: var(--p-sse); }
+.legend-item.is-tcp i { background: var(--p-tcp); }
+.legend-item.is-udp i { background: repeating-linear-gradient(90deg, var(--p-udp) 0 3px, transparent 3px 6px); }
+.legend-note { margin-left: auto; color: var(--text-3); }
+@media (max-width: 520px) { .legend-note { margin-left: 0; width: 100%; } }
+
+/* ================================================================ charts */
+
+@media (min-width: 640px) { .chart-wide { grid-column: 1 / -1; } }
+.stacked { aspect-ratio: 300 / 96; }
+.band { opacity: 0.85; }
+.band.is-ws { fill: var(--p-ws); }
+.band.is-sse { fill: var(--p-sse); }
+.band.is-tcp { fill: var(--p-tcp); }
+.band.is-udp { fill: var(--p-udp); }
+
+/* ================================================================ tables */
+
+.table-wrap { overflow-x: auto; }
+.conn-table, .mini-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+.conn-table th, .mini-table th {
+  text-align: left; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2);
+  padding: var(--s3) var(--s4) var(--s2); white-space: nowrap;
+}
+.conn-table td, .mini-table td { padding: 10px var(--s4); border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conn-table .num, .mini-table .num { text-align: right; }
+.conn-table small { display: block; color: var(--text-3); font-size: var(--fs-xs); }
+.conn-table tr.is-me td:first-child { font-weight: 700; }
+.conn-table tr.is-me td:first-child::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--you); margin-right: 8px; vertical-align: 1px;
+}
+.conn-table .peer { color: var(--text-2); }
+.conn-table tbody tr { animation: vt-fade-in 300ms ease-out; }
+.empty-cell { color: var(--text-3); text-align: center; }
+
+.proto-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-weight: 650; font-size: var(--fs-sm);
+}
+.proto-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--p-ws); }
+.proto-pill.is-sse::before { background: var(--p-sse); }
+.proto-pill.is-tcp::before { background: var(--p-tcp); }
+.proto-pill.is-udp::before { background: var(--p-udp); border-radius: 2px; }
+
+/* ================================================================ live feed */
+
+.feed-wrap { max-height: 360px; overflow-y: auto; }
+.feed { list-style: none; margin: 0; padding: var(--s2) 0; }
+.feed-item {
+  display: grid; grid-template-columns: auto 10px 1fr; gap: var(--s3); align-items: baseline;
+  padding: 6px var(--s4); font-size: var(--fs-sm); line-height: 1.4;
+  animation: feed-in 360ms var(--ease-out);
+}
+@keyframes feed-in { from { opacity: 0; transform: translateY(-6px); background: color-mix(in srgb, var(--you) 30%, transparent); } }
+.feed-item time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.feed-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); align-self: center; }
+.feed-item.via-ws .feed-dot { background: var(--p-ws); }
+.feed-item.via-sse .feed-dot { background: var(--p-sse); }
+.feed-item.via-tcp .feed-dot { background: var(--p-tcp); }
+.feed-item.via-udp .feed-dot { background: var(--p-udp); }
+.feed-item.is-duplicate .feed-text, .feed-item.is-error .feed-text { color: var(--danger); }
+.feed-item.is-disconnect .feed-text { color: var(--text-2); }
+.feed-empty { padding: var(--s4); color: var(--text-3); font-size: var(--fs-sm); }
+
+/* ================================================================ encryption share */
+
+.share-head { display: flex; justify-content: space-between; gap: var(--s3); }
+.share-track { display: block; height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.share-bar {
+  display: block; height: 100%; border-radius: 5px; transform-origin: left center;
+  background: repeating-linear-gradient(135deg, var(--text) 0 4px, color-mix(in srgb, var(--text) 55%, transparent) 4px 8px);
+  transition: transform 500ms var(--ease-out);
+}
+.group-note code { font-size: 0.95em; background: var(--surface); padding: 1px 5px; border-radius: 5px; }
+.stacked { max-height: 150px; width: 100%; }
+.netmap svg { max-width: 820px; margin: 0 auto; }
+.band { opacity: 0.9; }
