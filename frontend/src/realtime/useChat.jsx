@@ -195,8 +195,17 @@ export function ChatProvider({ children }) {
     function onAcked(ack) {
       const entry = store.ack(ack);
       if (entry && entry.tries === 1 && entry.lastTry) {
-        store.recordLatency(udp ? "rtc" : "ws", Date.now() - entry.lastTry, entry.plain != null);
+        store.recordLatency(udp ? "rtc" : "ws", Date.now() - timedFrom(entry, entry.lastTry), entry.plain != null);
       }
+    }
+
+    // Where the stopwatch starts: the tap on send (sent_at), so plain and encrypted messages are
+    // measured the same way, screen update and encryption included. A plain message used to leave
+    // before the chat redrew and an encrypted one after, which made plain look slower. A message
+    // that waited in the outbox (sent while offline) is timed from when it actually left instead.
+    function timedFrom(entry, leftAt) {
+      const tapped = Date.parse(entry.sent_at);
+      return Number.isFinite(tapped) && leftAt - tapped >= 0 && leftAt - tapped < 2000 ? tapped : leftAt;
     }
 
     // Protocol 2: POST each waiting message in order. The HTTP response is the ack.
@@ -218,7 +227,7 @@ export function ChatProvider({ children }) {
               const saved = await postMessage(wireFields(entry));
               // Timed here, not on the stream: the server pushes the echo on /stream
               // before it answers this POST.
-              if (firstTry) store.recordLatency("sse", Date.now() - startedAt, entry.plain != null);
+              if (firstTry) store.recordLatency("sse", Date.now() - timedFrom(entry, startedAt), entry.plain != null);
               store.ack({ client_msg_id: saved.client_msg_id, message_id: saved.message_id, time_sent: saved.time_sent });
               store.ingest([saved]);
             } catch (err) {
